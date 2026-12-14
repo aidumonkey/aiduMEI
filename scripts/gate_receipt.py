@@ -18,10 +18,20 @@ else:
     from delivery_scope import git_environment
 
 
-REQUIRED_STEPS = {"tests": "tests.log", "static": "ruff.log", "compile": "compile.log",
-                  "goldenset": "goldenset.log", "goldenset_native": "goldenset_native.log",
-                  "tree-scan": "tree-scan.log", "message-scan": "message-scan.log",
-                  "metadata-scan": "metadata-scan.log", "workflow": "workflow.log"}
+REQUIRED_STEPS = {
+    "release-policy": "release-policy.log",
+    "tests": "tests.log",
+    "static": "ruff.log",
+    "compile": "compile.log",
+    "goldenset": "goldenset.log",
+    "goldenset_native": "goldenset_native.log",
+    "tree-scan": "tree-scan.log",
+    "message-scan": "message-scan.log",
+    "metadata-scan": "metadata-scan.log",
+    "workflow": "workflow.log",
+}
+if os.environ.get("AIDUMEI_SCAN_SCOPE") == "public":
+    REQUIRED_STEPS["public-history"] = "public-history.log"
 
 
 def _hash(path: Path) -> str:

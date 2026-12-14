@@ -927,13 +927,31 @@ def list_tombstones(
         # f0.3 (C8): target_type is part of the listing so batch restore
         # tooling can select memory tombstones without reading the database.
         rows = conn.execute(
-            "SELECT tombstone_id, target_id, target_type, content_snapshot, reason, actor, "
+            "SELECT tombstone_id, target_id, target_type, content_snapshot, facts_snapshot, "
+            "vector_snapshot, layer_snapshot, snapshot_expires_at, reason, actor, "
             "tombstoned_at, restored_at, user_id, bank_id "
             "FROM tombstones WHERE user_id=? AND bank_id=? "
             "ORDER BY tombstone_id DESC LIMIT ?",
             (scope.user_id, scope.bank_id, limit),
         ).fetchall()
-        return [dict(r) for r in rows]
+        now = int(time.time())
+        out = []
+        for row in rows:
+            item = dict(row)
+            snapshots = (item.get("content_snapshot"), item.get("facts_snapshot"),
+                         item.get("vector_snapshot"), item.get("layer_snapshot"))
+            has_snapshot = any(value and value not in ("{}", "[]") for value in snapshots)
+            expiry = item.get("snapshot_expires_at")
+            try:
+                expired = expiry is not None and float(expiry) < now
+            except (TypeError, ValueError):
+                expired = True  # malformed retention metadata fails closed
+            item["can_restore"] = not item.get("restored_at") and not expired and has_snapshot
+            item.pop("facts_snapshot", None)
+            item.pop("vector_snapshot", None)
+            item.pop("layer_snapshot", None)
+            out.append(item)
+        return out
     except Exception as exc:
         logger.debug("list_tombstones 降级返回空: %s", exc)
         return []

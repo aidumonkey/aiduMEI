@@ -8,6 +8,12 @@ aiduMEI is a self-hosted long-term memory and wisdom engine for AI agents. It st
 2. **Version format (`docs/VERSIONING.md`)**: ONLY `f<major>.<minor>` (two numeric segments, e.g. `f0.10`, `f0.11`, then `f1.0`). **NEVER** create `+` suffixes (`f0.9+`), three-segment tags (`f0.9.1`), or `v`-prefixed tags, and **NEVER** rename, delete, or move an already-published Git tag.
 3. Put release highlights in the Release **body** (`--notes` / `--notes-file`), **NEVER** in the Release **title**. After publishing, immediately read back the Release metadata via `gh api` / `gh release view` to verify `name == tag_name`.
 
+## Git history safety
+
+- Never amend a commit that has already been pushed.
+- Never force-push, including `--force-with-lease`, to any repository.
+- Correct author metadata with a new commit.
+
 ## Choose your engine mode
 
 | Need | Mode | Requires | Effect |
@@ -85,6 +91,12 @@ curl -s -H "Authorization: Bearer $AIDUMEM_API_TOKEN" http://127.0.0.1:8767/heal
 - Host integration and memory ownership: `docs/AGENT_INTEGRATION.md`
 - Script index: `scripts/README.md`
 - Deploy on Dockhold: `docs/DEPLOY_DOCKHOLD.md`
+
+### 下次生产升级前的临时使用规定
+
+- 不要用控制台搜索卡片编辑长记忆。卡片只显示截短预览，保存时可能会覆盖整条记忆。
+- 控制台显示“已删除”不作为删除凭证。应以 API 回执或 API 现状核实删除结果。
+- 工具返回“没有匹配”而用户记得说过相关内容时，先说明“可能是查询降级”，不要直接否定用户。
 
 ### Self-report
 

@@ -216,5 +216,8 @@ class UpdateRequest(BaseModel):
     bank_id: str = Field(default=DEFAULT_BANK_ID, max_length=ID_FIELD_MAX_CHARS)
     caller_user_id: str = Field(default="", max_length=ID_FIELD_MAX_CHARS)
     content: str = Field(default="", max_length=TEXT_FIELD_MAX_CHARS)
+    # Browser editor sends the hash returned by GET /memory. Missing remains
+    # compatible with older API clients. A hash prevents saving over a newer edit.
+    expected_revision: str | None = Field(default=None, max_length=64, pattern=r"^[0-9a-f]{64}$")
 
 

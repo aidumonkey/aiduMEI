@@ -285,16 +285,16 @@ async function renderPulse(body) {
       '<div class="tiles">' +
         '<div class="tile"><div class="k">健康 Health</div><div class="v">' +
           (health.health_status === 'ok' ? '正常 OK' : esc(health.health_status || '—')) +
-          '</div><div class="u">' + (degraded ? degraded + ' 项降级 / degraded' : '没有降级项 / no degradation') + '</div></div>' +
+          '</div><div class="u">' + (degraded ? fmtInt(degraded) + ' 项降级 / degraded' : '没有降级项 / no degradation') + '</div></div>' +
         '<div class="tile"><div class="k">版本 Version</div><div class="v v-sm">' +
           esc(health.version || '—') + '</div><div class="u">' +
           // v20 起当前运行时不再设神话代号。此处刻意**不**回落成「代号 —」：
           // 那会把「本版没有代号」渲染成「代号取不到」，是两件不同的事。
           (health.codename ? '代号 ' + esc(health.codename) : '智慧引擎 / wisdom engine') +
           '</div></div>' +
-        '<div class="tile"><div class="k">核心模块 Modules</div><div class="v">' + modOn +
-          '<small>/ ' + modAll + '</small></div><div class="u">全部在线 / all online</div></div>' +
-        '<div class="tile"><div class="k">知识域 Domains</div><div class="v">' + kTree.domains +
+        '<div class="tile"><div class="k">核心模块 Modules</div><div class="v">' + fmtInt(modOn) +
+          '<small>/ ' + fmtInt(modAll) + '</small></div><div class="u">全部在线 / all online</div></div>' +
+        '<div class="tile"><div class="k">知识域 Domains</div><div class="v">' + fmtInt(kTree.domains) +
           '</div><div class="u">分类维度总数 / categories</div></div>' +
       '</div>' +
     '</div>' +
@@ -343,7 +343,7 @@ async function renderPulse(body) {
     '</div>' +
 
     (recs.length
-      ? '<div class="sec">' + secHead('最近记住的', 'RECENT MEMORIES', '向量层最新 ' + recs.length + ' 条') +
+      ? '<div class="sec">' + secHead('最近记住的', 'RECENT MEMORIES', '向量层最新 ' + fmtInt(recs.length) + ' 条') +
           '<div class="recs">' + recs.map(recordRow).join('') + '</div>' +
         '</div>'
       : '') +
@@ -452,7 +452,8 @@ async function loadTombstones(sec) {
         '<div class="hint">还没有被遗忘的记忆 / Nothing forgotten yet. 删除或被治理驳回的记忆会在这里留痕，可一键恢复。</div>';
       return;
     }
-    sec.innerHTML = secHead('遗忘记录', 'FORGOTTEN', rows.length + ' 条可恢复') +
+    const restorable = rows.filter(function (row) { return row.can_restore === true && !row.restored_at; }).length;
+    sec.innerHTML = secHead('遗忘记录', 'FORGOTTEN', fmtInt(restorable) + ' 条可恢复 · 共 ' + fmtInt(rows.length) + ' 条') +
       '<div class="recs">' + rows.map(tombRow).join('') + '</div>';
     sec.querySelectorAll('.ract.restore').forEach(function (btn) {
       btn.addEventListener('click', function () { restoreTombstone(this.dataset.tid, this.closest('.rec')); });
@@ -468,10 +469,13 @@ function tombRow(t) {
   if (t.reason) bits.push('理由 ' + esc(t.reason));
   if (t.actor) bits.push('操作者 ' + esc(t.actor));
   if (t.tombstoned_at) bits.push(fmtWhen(t.tombstoned_at));
+  if (t.snapshot_expires_at) bits.push('快照保留至 ' + fmtWhen(new Date(Number(t.snapshot_expires_at) * 1000).toISOString()));
   const restored = !!t.restored_at;
   const acts = restored
     ? '<span class="hint">已恢复 ' + fmtWhen(t.restored_at) + '</span>'
-    : '<button class="ract restore" data-tid="' + esc(t.tombstone_id) + '">恢复 Restore</button>';
+    : t.can_restore === true
+      ? '<button class="ract restore" data-tid="' + esc(String(t.tombstone_id)) + '">恢复 Restore</button>'
+      : '<span class="hint">快照已过期或没有可恢复内容</span>';
   return '<div class="rec' + (restored ? ' dim55' : '') + '"><div class="rtext">' +
     esc(clip(stripMd(t.content_snapshot || ''), 260)) + '</div>' +
     '<div class="rmeta">' + bits.join('<span class="dot-sep">·</span>') + '</div>' +
@@ -484,9 +488,13 @@ async function restoreTombstone(tid, card) {
     const r = await API.post('/tombstone/restore', { tombstone_id: Number(tid) });
     const ok = r.details && r.details.restored;
     card.style.opacity = ok ? '0.55' : '';
-    card.querySelector('.racts').innerHTML = ok
-      ? '<span class="hint">已恢复 / Restored（' + esc((r.details && r.details.detail) || '') + '）</span>'
-      : '<span class="hint bad">' + esc((r.details && r.details.detail) || '恢复失败') + '</span>';
+    if (ok) {
+      card.querySelector('.racts').innerHTML = '<span class="hint">已恢复 / Restored（' + esc((r.details && r.details.detail) || '') + '）</span>';
+    } else if (r.status === 'expired' || (r.details && r.details.status === 'expired')) {
+      card.querySelector('.racts').innerHTML = '<span class="hint">快照已过期，无法恢复 / Snapshot expired</span>';
+    } else {
+      card.querySelector('.racts').innerHTML = '<span class="hint bad">' + esc((r.details && r.details.detail) || '恢复未完成，可修复后重试') + '</span>';
+    }
   } catch (e) {
     card.querySelector('.racts').innerHTML = '<span class="hint bad">' + esc(e.message || '恢复失败') + '</span>';
   }
@@ -532,45 +540,247 @@ async function sendFeedback(id, signal, query, card) {
   }
 }
 
-function editMemory(id, card) {
-  const text = card.querySelector('.rtext').textContent;
+async function editMemory(id, card) {
+  if (card.querySelector('.editor')) return;
+  const actions = card.querySelector('.racts');
+  const openedDomain = API.domainKey(API.parseDomain());
+  const openedDomainEpoch = API.domainEpoch || 0;
+  let snapshot;
+  try {
+    snapshot = await API.get('/memory', { memory_id: id });
+  } catch (e) {
+    const note = document.createElement('div');
+    note.className = 'hint bad';
+    note.textContent = '无法读取完整正文，编辑未开始 / ' + (e.message || 'Read failed');
+    card.appendChild(note);
+    return;
+  }
+  if (API.domainKey(API.parseDomain()) !== openedDomain) {
+    const note = document.createElement('div');
+    note.className = 'hint bad';
+    note.textContent = '记忆域已切换，请重新打开编辑 / Memory domain changed';
+    card.appendChild(note);
+    return;
+  }
+
   const editor = document.createElement('div');
   editor.className = 'editor';
   editor.innerHTML =
-    '<textarea class="etext">' + esc(text) + '</textarea>' +
+    '<label class="hint" for="memory-edit-text">完整正文 · 保留首尾空白 / Full text · whitespace is preserved</label>' +
+    '<textarea class="etext" id="memory-edit-text"></textarea>' +
+    '<div class="ediff" hidden></div>' +
+    '<div class="ehint hint" aria-live="polite"></div>' +
     '<div class="ebar">' +
-      '<button class="ebtn save">保存 Save</button>' +
+      '<button class="ebtn preview">查看改动 Review changes</button>' +
+      '<button class="ebtn confirm" hidden>确认保存 Confirm save</button>' +
+      '<button class="ebtn reread" hidden>重读最新正文 Reload latest</button>' +
       '<button class="ebtn cancel">取消 Cancel</button>' +
     '</div>';
+  const textarea = editor.querySelector('.etext');
+  const diff = editor.querySelector('.ediff');
+  const hint = editor.querySelector('.ehint');
+  const preview = editor.querySelector('.preview');
+  const save = editor.querySelector('.confirm');
+  const reread = editor.querySelector('.reread');
+  textarea.value = snapshot.content;
   card.appendChild(editor);
-  card.querySelector('.racts').style.display = 'none';
+  if (actions) actions.style.display = 'none';
 
-  editor.querySelector('.save').addEventListener('click', async function () {
-    const newText = editor.querySelector('.etext').value.trim();
-    if (!newText) return;
+  function currentDomain() {
+    return API.domainKey(API.parseDomain()) === openedDomain &&
+      (API.domainEpoch || 0) === openedDomainEpoch;
+  }
+
+  function finish() {
+    editor.remove();
+    if (actions) actions.style.display = '';
+  }
+
+  function stopForDomainChange() {
+    if (currentDomain()) return false;
+    textarea.disabled = true;
+    preview.disabled = true;
+    save.disabled = true;
+    hint.className = 'ehint hint bad';
+    hint.textContent = '记忆域已切换，保存已阻止。请关闭后在当前域重新打开编辑。';
+    return true;
+  }
+
+  let reviewedText = null;
+
+  textarea.addEventListener('input', function () {
+    reviewedText = null;
+    save.hidden = true;
+    diff.hidden = true;
+    hint.className = 'ehint hint';
+    hint.textContent = '正文已变化，请重新查看改动 / Review the changes again';
+  });
+
+  function showDiff(before, after) {
+    diff.hidden = false;
+    diff.innerHTML = '';
+    const oldBlock = document.createElement('div');
+    const newBlock = document.createElement('div');
+    oldBlock.className = 'ediff-side';
+    newBlock.className = 'ediff-side';
+    const oldLabel = document.createElement('b');
+    const newLabel = document.createElement('b');
+    const oldText = document.createElement('pre');
+    const newText = document.createElement('pre');
+    oldLabel.textContent = '旧正文 / Before';
+    newLabel.textContent = '新正文 / After';
+    oldText.textContent = before;
+    newText.textContent = after;
+    oldBlock.append(oldLabel, oldText);
+    newBlock.append(newLabel, newText);
+    diff.append(oldBlock, newBlock);
+  }
+
+  preview.addEventListener('click', function () {
+    if (stopForDomainChange()) return;
+    const next = textarea.value;
+    if (next === snapshot.content) {
+      hint.className = 'ehint hint';
+      hint.textContent = '内容完全相同，没有发送更新 / No changes to save';
+      diff.hidden = true;
+      save.hidden = true;
+      return;
+    }
+    if (next.length === 0) {
+      hint.className = 'ehint hint bad';
+      hint.textContent = '正文不能为空 / Content cannot be empty';
+      return;
+    }
+    showDiff(snapshot.content, next);
+    reviewedText = next;
+    hint.className = 'ehint hint';
+    hint.textContent = '请核对旧正文和新正文，再确认保存。';
+    save.hidden = false;
+  });
+
+  save.addEventListener('click', async function () {
+    if (stopForDomainChange()) return;
+    if (save.hidden || textarea.value !== reviewedText || textarea.value === snapshot.content || textarea.value.length === 0) return;
+    save.disabled = true;
+    preview.disabled = true;
     try {
-      await API.post('/update', { memory_id: id, content: newText });
-      card.querySelector('.rtext').textContent = newText;
-      editor.remove();
-      card.querySelector('.racts').style.display = '';
+      const result = await API.post('/update', {
+        memory_id: id,
+        content: textarea.value,
+        expected_revision: snapshot.revision,
+      });
+      if (result.status === 'gated' || result.updated === false) {
+        hint.className = 'ehint hint bad';
+        hint.textContent = '写入策略未允许本次修改，原记忆保留 / Update was gated';
+        save.disabled = false;
+        preview.disabled = false;
+        return;
+      }
+      const textNode = Array.from(card.querySelector('.rtext').childNodes)
+        .find(function (node) { return node.nodeType === Node.TEXT_NODE; });
+      if (textNode) textNode.nodeValue = textarea.value;
+      else card.querySelector('.rtext').prepend(document.createTextNode(textarea.value));
+      if (result.status === 'partial') {
+        const warning = document.createElement('div');
+        warning.className = 'hint bad';
+        warning.textContent = '正文已更新，但部分索引未同步：' +
+          (Array.isArray(result.failed_layers) ? result.failed_layers.join(', ') : '请查看服务状态');
+        card.insertBefore(warning, actions || null);
+        finish();
+      } else {
+        finish();
+      }
     } catch (e) {
-      editor.querySelector('.ebar').innerHTML = '<span class="hint bad">' + esc(e.message || '更新失败') + '</span>';
+      if (e.status === 409) {
+        textarea.disabled = true;
+        preview.disabled = true;
+        save.hidden = true;
+        reread.hidden = false;
+        hint.className = 'ehint hint bad';
+        hint.textContent = '这条记忆已被其他操作更新。保存已锁定，请重读最新正文后再编辑。';
+      } else {
+        hint.className = 'ehint hint bad';
+        hint.textContent = '更新失败 / Save failed: ' + (e.message || 'unknown');
+        save.disabled = false;
+        preview.disabled = false;
+      }
     }
   });
-  editor.querySelector('.cancel').addEventListener('click', function () {
-    editor.remove();
-    card.querySelector('.racts').style.display = '';
+
+  reread.addEventListener('click', async function () {
+    if (!currentDomain()) {
+      stopForDomainChange();
+      return;
+    }
+    if (!confirm('重读会丢弃当前未保存的文字，继续吗？\nReloading replaces the unsaved text. Continue?')) return;
+    reread.disabled = true;
+    try {
+      const latest = await API.get('/memory', { memory_id: id });
+      if (stopForDomainChange()) return;
+      snapshot = latest;
+      reviewedText = null;
+      textarea.value = latest.content;
+      textarea.disabled = false;
+      preview.disabled = false;
+      save.disabled = false;
+      save.hidden = true;
+      reread.hidden = true;
+      diff.hidden = true;
+      hint.className = 'ehint hint';
+      hint.textContent = '已重读最新正文，可以继续编辑 / Latest text reloaded';
+    } catch (e) {
+      hint.className = 'ehint hint bad';
+      hint.textContent = '重读失败 / Reload failed: ' + (e.message || 'unknown');
+    } finally {
+      reread.disabled = false;
+    }
   });
+
+  editor.querySelector('.cancel').addEventListener('click', finish);
 }
 
 async function deleteMemory(id, card) {
   if (!confirm('确认删除这条记忆？\nDelete this memory?')) return;
   try {
-    await API.post('/delete', { memory_id: id });
-    card.style.opacity = '0.3';
-    card.querySelector('.racts').innerHTML = '<span class="hint">已删除 / Deleted</span>';
+    const result = await API.post('/delete', { memory_id: id });
+    const acts = card.querySelector('.racts');
+    if (result.status === 'committed') {
+      card.style.opacity = '0.3';
+      acts.innerHTML = '<span class="hint">已删除 / Deleted</span>';
+    } else if (result.status === 'not_found') {
+      acts.innerHTML = '<span class="hint">没有找到这条记忆，没有发生删除 / Memory not found</span>';
+    } else if (result.status === 'partial') {
+      const missedLayers = (result.failed_layers || []).concat(result.not_cleared || []).map(String);
+      acts.innerHTML = '<span class="hint bad">部分删除，未清理层：' +
+        esc(missedLayers.join(', ') || '详情未提供') + '</span>';
+    } else {
+      acts.innerHTML = '<span class="hint bad">删除状态未知：' + esc(String(result.status || 'unknown')) + '</span>';
+    }
   } catch (e) {
     alert('删除失败 / Delete failed: ' + (e.message || ''));
+  }
+}
+
+function fmtFixed(value, digits) {
+  const number = Number(value);
+  return Number.isFinite(number) ? esc(number.toFixed(digits)) : '—';
+}
+
+function fmtNumeric(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? esc(String(number)) : '—';
+}
+
+function mediaUrlAllowed(value) {
+  if (typeof value !== 'string' || !value || value.length > 8 * 1024 * 1024) return false;
+  if (/^data:image\/(?:png|jpe?g|gif|webp);base64,[A-Za-z0-9+/]+={0,2}$/i.test(value)) return true;
+  try {
+    const url = new URL(value, window.location.href);
+    if (url.username || url.password) return false;
+    if (url.protocol === 'https:') return true;
+    return url.protocol === 'http:' && url.origin === window.location.origin;
+  } catch (e) {
+    return false;
   }
 }
 
@@ -584,15 +794,15 @@ function recordRow(r) {
   }
   if (r.category) bits.push('<span class="cat">' + esc(r.category) + '</span>');
   if (r.source) bits.push('<span class="src hexcn">' + esc(r.source) + '</span>');
-  if (r.rerank != null) bits.push('重排 ' + r.rerank.toFixed(3));
-  else if (r.score != null) bits.push('相似 ' + r.score.toFixed(3));
+  if (r.rerank != null) bits.push('重排 ' + fmtFixed(r.rerank, 3));
+  else if (r.score != null) bits.push('相似 ' + fmtFixed(r.score, 3));
   if (r.createdAt) bits.push(fmtWhen(r.createdAt));
-  if (r.factId != null) bits.push('#' + r.factId);
+  if (r.factId != null) bits.push('#' + fmtNumeric(r.factId));
   if (r.mediaUrl) bits.push('<span class="vsn hexcn">[多模态图]</span>');
 
   let imgHtml = '';
-  if (r.mediaUrl && (r.mediaUrl.startsWith('http') || r.mediaUrl.startsWith('data:image'))) {
-    imgHtml = '<div class="rec-img-wrap"><img class="rec-img" src="' + esc(r.mediaUrl) + '"></div>';
+  if (mediaUrlAllowed(r.mediaUrl)) {
+    imgHtml = '<div class="rec-img-wrap"><img class="rec-img" src="' + esc(r.mediaUrl) + '" alt="" loading="lazy" referrerpolicy="no-referrer"></div>';
   }
 
   return '<div class="rec" data-id="' + esc(r.id || '') + '"><div class="rtext">' +
@@ -610,15 +820,15 @@ function factRow(f) {
   }
   if (f.category) bits.push('<span class="cat">' + esc(f.category) + '</span>');
   if (f.source) bits.push('<span class="src hexcn">' + esc(f.source) + '</span>');
-  if (f.trust != null) bits.push('信任 ' + f.trust.toFixed(2));
-  if (f.retrieved) bits.push('被想起 ' + f.retrieved + ' 次');
-  if (f.helpful || f.unhelpful) bits.push('有用 ' + f.helpful + ' / 没用 ' + f.unhelpful);
+  if (f.trust != null) bits.push('信任 ' + fmtFixed(f.trust, 2));
+  if (f.retrieved) bits.push('被想起 ' + fmtNumeric(f.retrieved) + ' 次');
+  if (f.helpful || f.unhelpful) bits.push('有用 ' + fmtNumeric(f.helpful || 0) + ' / 没用 ' + fmtNumeric(f.unhelpful || 0));
   if (f.createdAt) bits.push(fmtWhen(f.createdAt));
   if (f.mediaUrl) bits.push('<span class="vsn hexcn">[多模态图]</span>');
 
   let imgHtml = '';
-  if (f.mediaUrl && (f.mediaUrl.startsWith('http') || f.mediaUrl.startsWith('data:image'))) {
-    imgHtml = '<div class="rec-img-wrap"><img class="rec-img" src="' + esc(f.mediaUrl) + '"></div>';
+  if (mediaUrlAllowed(f.mediaUrl)) {
+    imgHtml = '<div class="rec-img-wrap"><img class="rec-img" src="' + esc(f.mediaUrl) + '" alt="" loading="lazy" referrerpolicy="no-referrer"></div>';
   }
 
   return '<div class="rec"><div class="rtext">' + esc(clip(stripMd(f.summary || f.value), 260)) + imgHtml + '</div>' +
@@ -674,7 +884,7 @@ function renderCheckup(ck) {
       (g.machine_noise ? ' <span class="ck-tag">机器话</span>' : '') + '</span>' +
       '<span class="param-v">' + esc(g.sample) + '</span></div>';
   }).join('');
-  var dup = '<div class="sec">' + secHead('重复', 'DUPLICATES', d.extra_copies ? ('多存了 ' + d.extra_copies + ' 份') : '') +
+  var dup = '<div class="sec">' + secHead('重复', 'DUPLICATES', d.extra_copies ? ('多存了 ' + fmtInt(d.extra_copies) + ' 份') : '') +
     (dupRows ? '<div class="ck-list">' + dupRows + '</div>' : '<div class="hint">没有重复 / None</div>') +
     (dupRows ? '<div class="hint pt6">「机器话」= 宿主吐出的系统提示,整组可清;其余留最早一份即可。</div>' : '') + '</div>';
   var staleRows = (st.items || []).map(function (x) {
@@ -711,7 +921,7 @@ async function renderNebula(host) {
   var nodes = (g && g.nodes) || [], edges = (g && g.edges) || [];
   if (!nodes.length) { sec.innerHTML = '<div class="hint">还没有关系边,星云是空的 / No edges yet</div>'; return; }
   sec.innerHTML = secHead('记忆星云', 'NEBULA', fmtInt(nodes.length) + ' 颗星 · ' + fmtInt(edges.length) + ' 条连线' +
-      (g.truncated ? '(按连接度取前 ' + nodes.length + ')' : '')) +
+      (g.truncated ? '(按连接度取前 ' + fmtInt(nodes.length) + ')' : '')) +
     '<div id="nebulaChart" class="nebula-echarts"></div>' +
     '<div class="hint pt6">每颗星是一条记忆,越亮越大连得越多;连线只来自真实关系(同一次会话、同时提到、前后改写)。滚轮缩放 / 拖拽 / 悬停看原话</div>';
   var types = [];
@@ -740,7 +950,7 @@ async function renderNebula(host) {
       textStyle: { color: '#e0e7ff', fontSize: 12 },
       formatter: function (p) {
         if (p.dataType === 'edge') return '';
-        return '<div class="nebula-tip">' + esc(String(p.name)) + '</div><span class="en-label">连接 ' + p.value + '</span>';
+        return '<div class="nebula-tip">' + esc(String(p.name)) + '</div><span class="en-label">连接 ' + fmtNumeric(p.value) + '</span>';
       } },
     legend: { data: cats.map(function (c) { return c.name; }), top: 10, left: 12,
       textStyle: { color: '#c7d2fe' }, icon: 'circle', itemWidth: 9, itemHeight: 9 },
@@ -780,7 +990,7 @@ async function renderStarMap(host) {
     return;
   }
   host.innerHTML =
-    '<div class="sec">' + secHead('知识域星图', 'STAR MAP', k.domains + ' 个域 / ' + fmtInt(k.totalFacts) + ' 条事实') +
+    '<div class="sec">' + secHead('知识域星图', 'STAR MAP', fmtInt(k.domains) + ' 个域 / ' + fmtInt(k.totalFacts) + ' 条事实') +
       '<div id="starMapChart" class="starmap-echarts"></div>' +
       '<div class="hint pt6">滚轮缩放 / 拖拽节点 / 悬停查看详情<br>' +
         '<span class="en-label">Scroll to zoom · Drag nodes · Hover for details</span></div>' +
@@ -823,7 +1033,7 @@ function drawEChartsStarMap(container, domains, entitiesPayload, scenesPayload, 
     var size = 20 + 34 * (d.count / maxCount);
     nodes.push({
       id: nid,
-      name: d.name + '\n(' + d.count + ')',
+      name: d.name + '\n(' + fmtNumeric(d.count) + ')',
       symbolSize: size,
       category: 1,
       itemStyle: { color: '#4a9eff', shadowBlur: 12, shadowColor: 'rgba(74,158,255,0.5)', opacity: 0.9 },
@@ -838,7 +1048,7 @@ function drawEChartsStarMap(container, domains, entitiesPayload, scenesPayload, 
       var csize = 8 + 14 * (c.count / maxCount);
       nodes.push({
         id: cid,
-        name: c.name + '(' + c.count + ')',
+        name: c.name + '(' + fmtNumeric(c.count) + ')',
         symbolSize: csize,
         category: 2,
         itemStyle: { color: '#6b8fab', opacity: 0.5 },
@@ -895,7 +1105,7 @@ function drawEChartsStarMap(container, domains, entitiesPayload, scenesPayload, 
       textStyle: { color: '#d0e8ff', fontSize: 12 },
       formatter: function (p) {
         if (p.dataType === 'node') {
-          return '<b>' + esc(p.data.name) + '</b><br>条数 Count: ' + (p.data.value || '—');
+          return '<b>' + esc(p.data.name) + '</b><br>条数 Count: ' + fmtNumeric(p.data.value);
         }
         return '';
       }
@@ -1056,16 +1266,16 @@ function renderTrace(payload) {
     const notes = [];
     if (meta.tip) notes.push(meta.tip);
     if (s.name === 'ignition' && s.threshold != null) {
-      notes.push('阈值 ' + s.threshold + (s.ignited ? '，点火 ' + s.ignited + ' 条' : '，无点火'));
+      notes.push('阈值 ' + fmtNumeric(s.threshold) + (s.ignited ? '，点火 ' + fmtInt(s.ignited) + ' 条' : '，无点火'));
     } else if (s.count && s.name !== 'final' && s.name !== 'candidate_pool' && s.name !== 'time_decay') {
-      notes.push('处理 ' + s.count + ' 条');
+      notes.push('处理 ' + fmtInt(s.count) + ' 条');
     }
-    if (dropped > 0) notes.push('淘汰 ' + dropped + ' 条');
+    if (dropped > 0) notes.push('淘汰 ' + fmtInt(dropped) + ' 条');
 
     return '<div class="fstage">' +
       '<div class="fname">' + esc(meta.cn) + '<span>' + esc(s.name) + '</span></div>' +
       '<div class="ftrack"><div class="fbar" data-w="' + pct.toFixed(1) + '"></div></div>' +
-      '<div class="fnum">' + flow + '<small>' + (s.ms ? s.ms + ' ms' : '&lt;1 ms') + '</small></div>' +
+      '<div class="fnum">' + fmtInt(flow) + '<small>' + (s.ms ? fmtNumeric(s.ms) + ' ms' : '&lt;1 ms') + '</small></div>' +
       '<div class="fnote">' + esc(notes.join(' · ')) + '</div>' +
       '</div>';
   }).join('');
@@ -1080,7 +1290,7 @@ function renderTrace(payload) {
   }).join('');
 
   return '<div class="sec">' +
-      secHead('召回漏斗', 'RECALL FUNNEL', '总耗时 ' + (trace.total_ms || 0) + ' ms / 最终 ' + (trace.final_count || recs.length) + ' 条') +
+      secHead('召回漏斗', 'RECALL FUNNEL', '总耗时 ' + fmtNumeric(trace.total_ms || 0) + ' ms / 最终 ' + fmtInt(trace.final_count || recs.length) + ' 条') +
       '<div class="funnel">' + rows + '</div>' +
       (trace.has_ignition === false
         ? '<div class="hint pb0">这次没有"点火"命中 / No ignition this time.</div>' : '') +
@@ -1162,9 +1372,9 @@ async function renderEvolve(body) {
       '<div class="tiles">' +
         '<div class="tile"><div class="k">检索次数 Queries</div><div class="v">' + fmtInt(s7.total_queries || 0) + '</div>' +
           '<div class="u">' + (quiet ? '这一周没走过 /search' : '有效样本 / valid') + '</div></div>' +
-        '<div class="tile"><div class="k">平均命中 Avg Hits</div><div class="v">' + (s7.avg_hits || 0).toFixed(1) + '</div>' +
+        '<div class="tile"><div class="k">平均命中 Avg Hits</div><div class="v">' + fmtFixed(s7.avg_hits || 0, 1) + '</div>' +
           '<div class="u">每次召回条数 / per query</div></div>' +
-        '<div class="tile"><div class="k">平均得分 Avg Score</div><div class="v">' + (s7.avg_score || 0).toFixed(2) + '</div>' +
+        '<div class="tile"><div class="k">平均得分 Avg Score</div><div class="v">' + fmtFixed(s7.avg_score || 0, 2) + '</div>' +
           '<div class="u">相关性 / relevance</div></div>' +
         '<div class="tile"><div class="k">零命中 Zero-hit</div><div class="v">' + fmtInt(s7.zero_hit_queries || 0) + '</div>' +
           '<div class="u">一条都没找到 / found nothing</div></div>' +
@@ -1179,7 +1389,7 @@ async function renderEvolve(body) {
             return '<div class="probe" data-ok="1"><i></i>' +
               esc(a.action === 'salience_boost' ? '提权 salience_boost' :
                   a.action === 'salience_decay' ? '衰减 salience_decay' : a.action) +
-              '<b>' + fmtInt(a.count) + ' 次 ' + (up ? '+' : '') + (a.avg_delta || 0).toFixed(4) + '</b></div>';
+              '<b>' + fmtInt(a.count) + ' 次 ' + (up ? '+' : '') + fmtFixed(a.avg_delta || 0, 4) + '</b></div>';
           }).join('') + '</div>'
         : '<div class="hint">这一周没有权重调整 / No adjustments this week.</div>') +
     '</div>') +
@@ -1190,8 +1400,8 @@ async function renderEvolve(body) {
         return '<div class="layer">' +
           '<div class="lname">' + esc(c.category) + '<span>' + fmtInt(c.cnt) + ' 条</span></div>' +
           '<div class="lbar"><div class="lfill" data-w="' + pct + '"></div></div>' +
-          '<div class="lnum lnum-sm">' + (c.avg_trust || 0).toFixed(2) +
-            '<small>' + (c.helpful || 0) + '↑ ' + (c.unhelpful || 0) + '↓</small></div>' +
+          '<div class="lnum lnum-sm">' + fmtFixed(c.avg_trust || 0, 2) +
+            '<small>' + fmtInt(c.helpful || 0) + '↑ ' + fmtInt(c.unhelpful || 0) + '↓</small></div>' +
           '</div>';
       }).join('') + '</div>' +
     '</div>' +
@@ -1251,7 +1461,7 @@ async function loadGovernance(sec) {
         '<div class="hint">没有待审候选 / No candidates awaiting review. 新写入的事实先降权待审，规则命中密钥/噪声的已自动驳回留痕（见忆思·遗忘记录）。</div>';
       return;
     }
-    sec.innerHTML = secHead('治理候选队列', 'GOVERNANCE', rows.length + ' 条待裁决') +
+    sec.innerHTML = secHead('治理候选队列', 'GOVERNANCE', fmtInt(rows.length) + ' 条待裁决') +
       '<div class="recs">' + rows.map(candRow).join('') + '</div>';
     sec.querySelectorAll('.ract.approve').forEach(function (b) {
       b.addEventListener('click', function () { reviewCandidate(this.dataset.cid, 'approve', this.closest('.rec')); });
@@ -1269,7 +1479,7 @@ function candRow(c) {
   if (c.category) bits.push('<span class="cat">' + esc(c.category) + '</span>');
   bits.push('<span class="src hexcn">' + esc(c.fact_key || '') + '</span>');
   if (c.rule_verdict) bits.push('规则 ' + esc(c.rule_verdict));
-  if (c.eval_verdict) bits.push('评估 ' + esc(c.eval_verdict) + (c.eval_confidence ? ' ' + Number(c.eval_confidence).toFixed(2) : ''));
+  if (c.eval_verdict) bits.push('评估 ' + esc(c.eval_verdict) + (c.eval_confidence ? ' ' + fmtFixed(c.eval_confidence, 2) : ''));
   bits.push('状态 ' + esc(c.status || ''));
   if (c.user_id) bits.push(esc(c.user_id));
   const note = c.eval_reason ? '<div class="rmeta dim80">评估理由：' + esc(clip(c.eval_reason, 120)) + '</div>' : '';
@@ -1335,10 +1545,10 @@ function renderOpinions(fid, rows, agg) {
   if (agg && agg.aggregated) {
     aggHtml = '<div class="probe" data-ok="1"><i></i>聚合结论 ' +
       esc(STANCE_LABEL[agg.stance] || agg.stance) +
-      '<b>' + Number(agg.confidence || 0).toFixed(2) + ' · ' + (agg.distinct_sources || 0) + ' 来源</b></div>';
+      '<b>' + fmtFixed(agg.confidence || 0, 2) + ' · ' + fmtInt(agg.distinct_sources || 0) + ' 来源</b></div>';
   } else {
     const why = agg && agg.reason === 'insufficient_sources'
-      ? '来源不足（需 ≥2 个不同来源，当前 ' + ((agg && agg.distinct_sources) || 0) + '）'
+      ? '来源不足（需 ≥2 个不同来源，当前 ' + fmtInt((agg && agg.distinct_sources) || 0) + '）'
       : '尚未聚合';
     aggHtml = '<div class="probe" data-ok="0"><i></i>聚合结论<b>' + esc(why) + '</b></div>';
   }
@@ -1348,7 +1558,7 @@ function renderOpinions(fid, rows, agg) {
         const bits = [
           '<span class="cat">' + esc(STANCE_LABEL[o.stance] || o.stance) + '</span>',
           '<span class="src hexcn">' + esc(o.source || '') + '</span>',
-          '把握 ' + Number(o.confidence || 0).toFixed(2),
+          '把握 ' + fmtFixed(o.confidence || 0, 2),
         ];
         if (o.owner) bits.push(esc(o.owner));
         if (o.updated_at) bits.push(fmtWhen(o.updated_at));
@@ -1435,7 +1645,7 @@ async function renderSettings(body) {
     '</div>' +
 
     // ---- modules ----
-    '<div class="sec">' + secHead('核心模块', 'CORE MODULES', Object.keys(modules).length + ' 项') +
+    '<div class="sec">' + secHead('核心模块', 'CORE MODULES', fmtInt(Object.keys(modules).length) + ' 项') +
       '<div class="probes">' + Object.entries(modules).map(function (kv) {
         var cnName = kv[0];
         // 给 Obsidian 模块加中文名
@@ -1446,7 +1656,7 @@ async function renderSettings(body) {
     '</div>' +
 
     // ---- federation ----
-    '<div class="sec">' + secHead('联邦成员', 'FEDERATION', agentList.length + ' 个 Agent · 按域分类') +
+    '<div class="sec">' + secHead('联邦成员', 'FEDERATION', fmtInt(agentList.length) + ' 个 Agent · 按域分类') +
       (function () {
         if (!agentList.length) return '<div class="hint">读不到联邦成员 / No federation agents.</div>';
 
@@ -1479,7 +1689,7 @@ async function renderSettings(body) {
             '<div class="fed-group-header">' +
               '<span class="fed-group-title">' + icon + ' ' + esc(nameCn) + ' <small>(展示分组，不是记忆域)</small></span>' +
               '<span class="fed-group-meta">' +
-                '<span class="fed-group-count">' + list.length + ' 个成员</span>' +
+                '<span class="fed-group-count">' + fmtInt(list.length) + ' 个成员</span>' +
               '</span>' +
             '</div>' +
             '<div class="recs">' + list.map(function (a) {
@@ -1963,7 +2173,7 @@ async function renderGraphEdgesSection(body, uid, bank) {
         return '<div class="param-row"><span class="param-k">' + esc(e.edge_type) + '</span>' +
           '<span class="param-v">' + esc(String(e.src_id)) + ' → ' + esc(String(e.dst_id)) + '</span></div>';
       }).join('');
-      out.innerHTML = '<div class="pill-row">' + nodes.length + ' 节点 / ' + edges.length + ' 边</div>' +
+      out.innerHTML = '<div class="pill-row">' + fmtInt(nodes.length) + ' 节点 / ' + fmtInt(edges.length) + ' 边</div>' +
         rows + (eRows ? eRows : '<div class="hint">无边</div>');
     } catch (ex) { out.innerHTML = failure(ex); }
   });

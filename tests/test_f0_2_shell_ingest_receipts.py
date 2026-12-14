@@ -102,9 +102,13 @@ def _env(tmp_path, port):
 
 
 @pytest.mark.parametrize("receipt, expected", [
-    ({"status": "error", "detail": "fake failure"}, "write_unconfirmed"),
-    ({"status": "accepted", "durable": False, "job_id": "queued-1"}, "queued"),
-    ({"status": "ok"}, ""),
+    ({"status": "error", "detail": "fake failure"}, "write_outcome=unknown"),
+    ({"status": "accepted", "durable": False, "job_id": "queued-1"}, "write_outcome=deferred"),
+    ({"status": "ok", "action": "direct"}, ""),
+    ({"status": "ok", "action": "gated"}, "write_outcome=gated"),
+    ({"status": "partial"}, "write_outcome=partial"),
+    ({"status": "ok", "action": "local_only"}, "write_outcome=local_only"),
+    ({"status": "ok"}, "write_outcome=unknown"),
 ])
 def test_normal_hook_reports_business_receipt(tmp_path, receipt, expected):
     payload = {"session_id": "session-1",

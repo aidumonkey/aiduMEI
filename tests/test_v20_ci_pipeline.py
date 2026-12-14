@@ -196,6 +196,34 @@ def test_ci_reports_the_original_test_result_without_rerunning_the_suite():
     assert "pipefail" in run and "--junitxml=" in run, "保存机器回执且保留 pytest 真实退出码"
 
 
+def test_all_workflow_actions_are_pinned_and_test_permissions_are_minimal():
+    import re
+    pin = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+@[0-9a-f]{40}(?:\s+#.*)?$")
+    for name, workflow in _workflows().items():
+        source = (_WF_DIR / name).read_text(encoding="utf-8")
+        for line_no, line in enumerate(source.splitlines(), 1):
+            match = re.search(r"\buses:\s*(.+)$", line)
+            if match and not match.group(1).startswith("./"):
+                assert pin.fullmatch(match.group(1).strip()), (
+                    f"{name}:{line_no} references a mutable or unpinned action"
+                )
+    test_workflow = _workflows()["test.yml"]
+    assert test_workflow.get("permissions") == {"contents": "read"}
+    dsh = _workflows()["dsh.yml"]
+    dsh_on = dsh.get("on") or dsh.get(True)
+    assert "pull_request" in dsh_on
+    dsh_jobs = dsh.get("jobs") or {}
+    native_steps = (dsh_jobs.get("native-dsh") or {}).get("steps") or []
+    install_rc = next(step for step in native_steps if step.get("name") == "Install the fixed DSH host")
+    smoke_rc = next(step for step in native_steps
+                    if step.get("name") == "Actual DSH lifecycle, MCP recall, install, check and uninstall")
+    assert install_rc.get("if") == "github.event_name != 'pull_request'"
+    assert smoke_rc.get("if") == "github.event_name != 'pull_request'"
+    assert all(step.get("if") is None for step in native_steps
+               if step.get("name") in ("Adapter behavior and native filesystem boundaries",
+                                        "DSH launcher credential isolation"))
+
+
 def test_ci_pins_the_host_discovery_axis_so_skips_are_reproducible():
     """★ k3 的配套第 2 条：CI 必须显式关掉宿主自动发现。
 

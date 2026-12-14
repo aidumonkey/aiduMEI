@@ -31,7 +31,7 @@ const skippedDistill = async () => ({ status: "skipped", reason: "too_short" });
 
 test("new Pi turn unwraps exactly once before becoming durable", async () => {
   const calls = [];
-  await rig({ add: async (...args) => { calls.push(args); return { status: "ok" }; }, distill: skippedDistill },
+  await rig({ add: async (...args) => { calls.push(args); return { status: "ok", action: "direct" }; }, distill: skippedDistill },
     async (outbox, cwd) => {
       await outbox.enqueueTurn(payload(cwd, nested.input));
       await outbox.flush();
@@ -47,7 +47,7 @@ test("old durable job retains original wire digest through a lost ACK retry", as
   await rig({ add: async (...args) => {
     calls.push(args);
     if (calls.length === 1) throw new HttpError(500);
-    return { status: "ok", idempotency_replayed: true };
+    return { status: "ok", action: "direct", idempotency_replayed: true };
   }, distill: skippedDistill }, async (outbox, cwd) => {
     const job = { ...payload(cwd, wrapped.input), key: "old-wire" };
     await outbox.saveJob("turn", job);
@@ -66,7 +66,7 @@ test("old durable job retains original wire digest through a lost ACK retry", as
 
 test("signed summary preserves original bytes and seal for server verification", async () => {
   const calls = [];
-  await rig({ add: async (...args) => { calls.push(args); return { status: "ok" }; }, distill: skippedDistill },
+  await rig({ add: async (...args) => { calls.push(args); return { status: "ok", action: "direct" }; }, distill: skippedDistill },
     async (outbox, cwd) => {
       await outbox.saveJob("summary", { ...payload(cwd, ""), key: "sealed",
         result: { summary: wrapped.input, metadata: { distill_seal: "synthetic-signature" } } });
@@ -101,7 +101,7 @@ for (const kind of ["turn", "summary"]) {
   }
   test("old pure " + kind + " reaches server replay unchanged", async () => {
     const calls = [];
-    await rig({ add: async (...args) => { calls.push(args); return { status: "ok", idempotency_replayed: true }; }, distill: skippedDistill },
+    await rig({ add: async (...args) => { calls.push(args); return { status: "ok", action: "direct", idempotency_replayed: true }; }, distill: skippedDistill },
       async (outbox, cwd) => {
         const job = oldJob(cwd);
         await outbox.saveJob(kind, job);

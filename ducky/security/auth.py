@@ -174,6 +174,19 @@ def write_initial_password(password: str) -> bool:
         return False
 
 
+def retire_initial_password() -> bool:
+    """Remove the plaintext bootstrap password after successful authentication or rotation."""
+    path = initial_password_path()
+    try:
+        os.remove(path)
+        return True
+    except FileNotFoundError:
+        return True
+    except OSError as exc:
+        logger.warning("Unable to remove the plaintext bootstrap password at %s: %s", path, exc)
+        return False
+
+
 # 口令来源标记（provenance）。文件格式：
 #     第 1 行 = 哈希本体
 #     第 2 行 = `source=auto` | `source=user`（缺失时按 user 处理，兼容旧文件）

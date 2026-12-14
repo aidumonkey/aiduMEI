@@ -198,6 +198,14 @@ _AXES = (
         "doc_zh": "`mcp` extra 已安装",
         "doc_en": "`mcp` extra installed",
     },
+    {
+        "key": "headless_chrome",
+        "file": "test_vault_editor_browser.py",
+        "scope": "callsite",
+        "match": r'pytest\.mark\.skipif\(not CHROME',
+        "doc_zh": "Headless Chrome 可执行文件",
+        "doc_en": "Headless Chrome executable",
+    },
 )
 
 
@@ -528,6 +536,10 @@ def _present_axes() -> list:
     if shutil.which("git") is not None:
         present.append("git_binary")
 
+    if any(shutil.which(name) is not None for name in
+           ("google-chrome", "chromium", "chromium-browser")):
+        present.append("headless_chrome")
+
     try:
         # 问闸门自己的判据（`ruff_available`），不在这里另写一次 find_spec ——
         # 上面那段注释记的就是「判据与被判之物射程不同」踩出来的坑。
@@ -574,7 +586,7 @@ def test_every_registered_skip_axis_has_a_probe():
     probed = {"hermes_host", "git_worktree", "backup_gate_posix", "wal_posix", "qdrant_client",
               "bench_dep_regex", "bench_dep_numpy", "bench_dep_nltk",
                   "locomo_dataset", "git_binary", "mem0_base", "fastembed_local",
-                  "ruff_installed", "mcp_extra"}
+                  "ruff_installed", "mcp_extra", "headless_chrome"}
     unprobed = {axis["key"] for axis in _AXES} - probed
     assert not unprobed, (
         f"这些轴没有探测器：{sorted(unprobed)} —— 少一个探测器，"

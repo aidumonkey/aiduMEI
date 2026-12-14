@@ -49,6 +49,7 @@ UI_ROUTES: frozenset[tuple[str, str]] = frozenset({
     ("GET", "/graph/neighbors"), ("GET", "/graph/stats"), ("GET", "/graph/checkup"), ("GET", "/graph/nebula"), ("GET", "/knowledge/tree"),
     ("GET", "/opinions"), ("GET", "/opinions/aggregate"), ("POST", "/opinions/set"),
     ("GET", "/recent"), ("GET", "/scene"), ("GET", "/stats"), ("GET", "/usage"),
+    ("GET", "/memory"),
     ("GET", "/tombstones"), ("POST", "/tombstone/restore"),
     ("POST", "/search"), ("POST", "/search_trace"), ("POST", "/update"), ("POST", "/delete"),
     ("POST", "/reload"),

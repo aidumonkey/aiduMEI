@@ -36,11 +36,17 @@ _DEF_BANK = "default"
 class _StubMem:
     """mem0 运行时的最小替身：只实现 /update 用到的 get/update。"""
 
+    def __init__(self):
+        self.content = "旧内容"
+        self.updates = []
+
     def get(self, mid):
-        return {"id": mid, "memory": "旧内容",
+        return {"id": mid, "memory": self.content,
                 "metadata": {"user_id": _DEF_USER, "bank_id": _DEF_BANK}}
 
     def update(self, mid, data=None, metadata=None):
+        self.updates.append(data)
+        self.content = data
         return {"id": mid, "memory": data}
 
 
@@ -71,6 +77,44 @@ def _client():
     app = FastAPI()
     register_crud_routes(app)
     return TestClient(app)
+
+
+def test_memory_read_returns_full_content_and_revision():
+    import hashlib
+    response = _client().get("/memory", params={"memory_id": "memory-1", "user_id": _DEF_USER, "bank_id": _DEF_BANK})
+    assert response.status_code == 200, response.text
+    assert response.json()["content"] == "旧内容"
+    assert response.json()["revision"] == hashlib.sha256("旧内容".encode("utf-8")).hexdigest()
+
+
+def test_stale_editor_revision_is_rejected_before_mutation(monkeypatch):
+    from ducky.hot import crud
+    stub = _StubMem()
+    monkeypatch.setattr(crud, "get_memory", lambda: stub)
+    response = _client().post("/update", json={
+        "memory_id": "memory-1", "content": "改写内容",
+        "expected_revision": "0" * 64, "user_id": _DEF_USER, "bank_id": _DEF_BANK,
+    })
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"]["code"] == "stale_revision"
+    assert stub.content == "旧内容"
+    assert stub.updates == []
+
+
+def test_update_preserves_leading_trailing_whitespace_with_current_revision(monkeypatch):
+    import hashlib
+    from ducky.hot import crud
+    stub = _StubMem()
+    monkeypatch.setattr(crud, "get_memory", lambda: stub)
+    content = "  新内容\n"
+    response = _client().post("/update", json={
+        "memory_id": "3495b0e0-dae9-4cc8-9abc-def012345678",
+        "content": content,
+        "expected_revision": hashlib.sha256(stub.content.encode("utf-8")).hexdigest(),
+        "user_id": _DEF_USER, "bank_id": _DEF_BANK,
+    })
+    assert response.status_code == 200, response.text
+    assert stub.updates == [content]
 
 
 def test_update_endpoint_drives_facts_leg_by_id():

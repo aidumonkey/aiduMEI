@@ -6,9 +6,13 @@ Run the adapter and manager tests with Node:
 node --test integrations/pi/test/*.test.mjs
 ```
 
-The manager tests exercise isolated install/check/uninstall with both Pi 1.6.0
-and 1.7.0 version fixtures. The real CLI tests are opt-in and report the actual
-binary version; a skipped test is not a passing CLI gate.
+The manager tests exercise isolated install/check/uninstall with Pi 1.6.0,
+1.7.0 and 1.10.0 version fixtures. The real CLI tests are opt-in and report the actual
+binary version; a skipped test is not a passing CLI gate. The deployed-service
+maintenance runner uses the explicit minor-series matrix in
+`integrations/pi/compatibility.json`, currently covering 1.6, 1.7 and 1.10.
+New series require adapter, real CLI and isolated service evidence before adding
+them to the matrix.
 
 For the real Pi binary with an HTTP memory fixture:
 
@@ -71,8 +75,9 @@ Prerequisites: the operator has issued a temporary **extra agent key** bound
 only to this fresh test user, enabled the existing agent-key scope enforcement,
 and stored the key in a regular, non-symlink mode-0600 file. Do not use the main
 token or a real user's identity. The exact fresh test scope must be acknowledged
-with `--confirm-scope`; the receipt path must not exist. Actual Pi 1.7.x is
-required. The runner starts no API and changes no deployed service, provider,
+with `--confirm-scope`; the receipt path must not exist. Pi compatibility is
+checked against the committed matrix before the runner contacts the API. The
+runner starts no API and changes no deployed service, provider,
 or production Pi configuration. Its Pi HOME, model fixture, installation,
 workspace, sessions and durable state are all temporary and independent.
 
@@ -132,7 +137,7 @@ runners were reproduced. Rows are capabilities; they are not Node test counts.
 
 | Capability | Current executable evidence |
 | --- | --- |
-| E1: Pi 1.7 extension installation and check | Runner executes real `manage.mjs install` and `check`; both must exit zero and report the actual binary version. `manage.test.mjs` separately covers install/check/uninstall for 1.6.0 and 1.7.0 fixtures. |
+| E1: Supported Pi extension installation and check | Runner checks its actual version against `compatibility.json` before contacting the API, then executes real `manage.mjs install` and `check`. `manage.test.mjs` separately covers install/check/uninstall for 1.6.0, 1.7.0 and 1.10.0 fixtures. |
 | E2: Native memory tool registration | CLI asserts `memory_search` and `memory_remember` are declared and `bash` is absent. |
 | E3: Explicit remember completes exactly once | CLI completes `CLI_STORE_DONE`, checks one accepted memory and exactly one `pi-tool` add. |
 | E4: Explicit current-session search works | CLI requires a fact query without `session_id` and a tool result containing the stored fact. |

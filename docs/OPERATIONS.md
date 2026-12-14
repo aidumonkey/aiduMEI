@@ -14,7 +14,8 @@ does not prove that the maintenance jobs are running as intended.
 | Backup create | daily | `bash scripts/backup_gate.sh create daily-$(date +%F)` | persistent backup directory |
 | Backup verify | weekly | `bash scripts/backup_gate.sh verify <backup_dir>` | verification report |
 | Pre-upgrade gate | before upgrade | `bash scripts/pre-upgrade-check.sh` | readiness report |
-| Post-upgrade check | after upgrade | `bash scripts/post-upgrade-check.sh` | validation report |
+| Native post-upgrade check | after native service upgrade | `bash scripts/post-upgrade-check.sh native` | API health, stats and isolated E2E |
+| Pi post-upgrade check | after Pi deployment | `bash scripts/post-upgrade-check.sh pi` | host-bound acceptance and scoped real Pi receipt |
 | E2E smoke | after upgrade/restore | `python scripts/e2e_smoke.py --json` | PASS/WARN/FAIL report |
 | Log rotation | daily | deployment logrotate policy | rotated logs |
 | SQLite checkpoint/vacuum | scheduled by DB policy | SQLite maintenance procedure | compact DB files |
@@ -37,7 +38,7 @@ Add `--trim` once you have checked a dry run (`python3 scripts/cc_memory_sweep.p
 4. Upgrade exact commit and dependencies.
 5. Restart and run `/health`.
 6. Run `scripts/e2e_smoke.py --json`.
-7. Run the post-upgrade check.
+7. Run `bash scripts/post-upgrade-check.sh native` after the native service upgrade. Run `bash scripts/post-upgrade-check.sh pi` separately after Pi deployment, with a fresh test scope and dedicated test key.
 8. Record commit, test numbers, and rollback point.
 
 ## Recovery principle

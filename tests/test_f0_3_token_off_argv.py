@@ -33,7 +33,7 @@ def test_negative_control_pattern_catches_the_old_form():
 
 
 def test_header_file_snippet_is_private(tmp_path):
-    src = (ROOT / "scripts" / "post-upgrade-check.sh").read_text(encoding="utf-8")
+    src = (ROOT / "scripts" / "pre-upgrade-check.sh").read_text(encoding="utf-8")
     start = src.index("AUTH_ARGS=()")
     end = src.index("fi", start) + 2
     snippet = src[start:end] + '\nprintf "%s\\n" "${AUTH_ARGS[@]}"\nstat_file="${_AUTH_HDR_FILE}"\ncp "$stat_file" "$OUT/hdr"\nls -l "$stat_file" | cut -c1-10 > "$OUT/mode"\n'

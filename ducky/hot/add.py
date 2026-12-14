@@ -161,6 +161,38 @@ def _local_response(mode, user_id, bank_id, messages, metadata):
             "detail": "硬事实与原文已落库，云端蒸馏已入欠账，待恢复后补算"}
 
 
+_WRITE_OUTCOMES = frozenset({"stored", "gated", "partial", "local_only", "deferred", "unknown"})
+
+
+def _write_outcome(response: dict) -> str:
+    """Normalize the /add result into the caller-facing write contract."""
+    if not isinstance(response, dict):
+        return "unknown"
+    status, action = response.get("status"), response.get("action")
+    if (status in ("accepted", "queued", "pending", "coalesce_buffered")
+            or action in ("async_queued", "coalesce_buffered", "coalesce_flushed")
+            or response.get("durable") is False):
+        return "partial" if response.get("gated") else "deferred"
+    if status == "partial":
+        return "partial"
+    if status != "ok":
+        return "unknown"
+    if action == "gated":
+        return "gated"
+    if response.get("gated"):
+        return "partial"
+    existing = response.get("write_outcome")
+    if existing in _WRITE_OUTCOMES:
+        return existing
+    if action == "local_only":
+        return "local_only"
+    if action == "deferred_distillation":
+        return "deferred"
+    if action == "direct":
+        return "deferred" if response.get("distillation") else "stored"
+    return "unknown"
+
+
 def _mark_job_failed(job_id):
     from ducky.add_speed import job_update
     try:
@@ -606,6 +638,9 @@ def register_add_routes(app: FastAPI) -> None:
             )
             if idempotency_state["action"] == "replay":
                 response = dict(idempotency_state.get("response") or {})
+                # Do not rewrite the interpretation of a pre-contract receipt.
+                # New writes persist their outcome at finalize time.
+                response.setdefault("write_outcome", "unknown")
                 response["idempotency_replayed"] = True
                 response["request_id"] = idempotency_state["key"]
                 return response
@@ -639,6 +674,7 @@ def register_add_routes(app: FastAPI) -> None:
                 """
                 if _gate_receipts and "gated" not in resp:
                     resp = {**resp, "gated": list(_gate_receipts)}
+                resp = {**resp, "write_outcome": _write_outcome(resp)}
                 if req.idempotency_key and idempotency_state["action"] != "disabled":
                     from ducky import idempotency
                     resp = {**resp, "request_id": req.idempotency_key}

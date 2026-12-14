@@ -64,6 +64,16 @@ KNOWN_ENV_VARS: frozenset[str] = frozenset((
     "AIDUMEI_GATE_BRANCH",  # scripts/push_gate.sh: delivery branch; default main.
     "AIDUMEI_GATE_REMOTE",  # scripts/push_gate.sh: delivery remote; default origin.
     "AIDUMEI_GATE_EVIDENCE_DIR",
+    # Private maintenance gate inputs. These are consumed only by upgrade/acceptance scripts,
+    # not by the long-running API configuration.
+    "AIDUMEI_OPS_DIR",
+    "AIDUMEI_ACCEPTED_MAINTENANCE",
+    "AIDUMEI_PI_BIN",
+    "AIDUMEI_PI_EXTENSION_DIR",
+    "AIDUMEI_PI_TEST_TOKEN_FILE",
+    "AIDUMEI_PI_TEST_USER",
+    "AIDUMEI_PI_TEST_BANK",
+    "AIDUMEI_PI_TEST_RECEIPT",
     "AIDUMEI_RERANK_RESCUE_THRESHOLD",
     "AIDUMEI_RERANK_MIN_RELEVANCE",
     # f0.1+：Layer1 容量自动合并三件套。AIDUMEI_AUTO_MERGE **默认 off** ——

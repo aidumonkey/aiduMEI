@@ -74,7 +74,7 @@ def test_malformed_cloud_response_reaches_http(memory, monkeypatch, upstream, re
     monkeypatch.setattr(egress, "guard_url", lambda *args: None)
     monkeypatch.setattr(memory, "embedding_model", embedder)
     monkeypatch.setattr(search, "get_memory", lambda: memory)
-    monkeypatch.setattr(search, "_try_workspace_route", lambda *args: None)
+    monkeypatch.setattr(search, "_try_workspace_route", lambda *args, **kwargs: None)
     app = FastAPI()
     search.register_search_routes(app)
     transport = httpx.MockTransport(lambda request: httpx.Response(200, json=upstream))
@@ -129,7 +129,7 @@ def test_http_and_cc(memory, tmp_path, monkeypatch, query, literal):
     from fastapi.testclient import TestClient
     memory.insert("m1", "vermillion bicycle", user_id="synthetic", vector=[])
     monkeypatch.setattr(search, "get_memory", lambda: memory)
-    monkeypatch.setattr(search, "_try_workspace_route", lambda *a: None)
+    monkeypatch.setattr(search, "_try_workspace_route", lambda *a, **kwargs: None)
     monkeypatch.setattr(search, "boost_salience_for_results", lambda *a: None)
     app = FastAPI()
     search.register_search_routes(app)

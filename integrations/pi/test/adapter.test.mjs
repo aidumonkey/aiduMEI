@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import aidumeiPi, {
   extractTurnPayloads, formatRecall, formatToolResults, HttpError, isAllowedCwd, MemoryClient,
-  Outbox, resolveOptions, stableKey, TOOL_GUIDELINES,
+  Outbox, recallVerdict, resolveOptions, stableKey, TOOL_GUIDELINES, writeOutcome,
 } from "../index.ts";
 
 async function fixture() {
@@ -51,6 +51,28 @@ test("recall is nonce-fenced data with bounded rows and neutralized markers", ()
   assert.doesNotMatch(text, /hidden/);
 });
 
+test("automatic recall only injects found results and states missing or degraded status", () => {
+  const found = formatRecall([{ memory: "confirmed fact" }], { verdict: "found" });
+  assert.match(found, /confirmed fact/);
+  assert.doesNotMatch(found, /No reliable matching memory/);
+  const missing = formatRecall([], { verdict: "not_found" });
+  assert.match(missing, /No reliable matching memory was found/);
+  const degraded = formatRecall([], { verdict: "degraded" });
+  assert.match(degraded, /Do not conclude that the memory does not exist/);
+  assert.equal(recallVerdict({ status: "ok", recall_verdict: "evil" }), "unknown");
+  assert.equal(recallVerdict({ status: "error", recall_verdict: "found" }), "unknown");
+});
+
+test("write outcome decoder is conservative and follows the shared enum", () => {
+  assert.equal(writeOutcome({ status: "ok", action: "direct" }), "stored");
+  assert.equal(writeOutcome({ status: "ok", action: "gated" }), "gated");
+  assert.equal(writeOutcome({ status: "partial" }), "partial");
+  assert.equal(writeOutcome({ status: "ok", action: "local_only" }), "local_only");
+  assert.equal(writeOutcome({ status: "accepted", durable: false }), "deferred");
+  assert.equal(writeOutcome({ status: "ok" }), "unknown");
+  assert.equal(writeOutcome({ status: "ok", write_outcome: "invented", action: "direct" }), "unknown");
+});
+
 test("active-branch extraction pairs real user and assistant messages only", () => {
   const turns = extractTurnPayloads([
     { type: "message", id: "u1", message: { role: "user", content: "question" } },
@@ -94,7 +116,7 @@ test("turn, distill and summary are persisted before receipts", async () => {
   const f = await fixture();
   const calls = [];
   const client = {
-    add: async (messages, metadata, key) => { calls.push({ messages, metadata, key }); return { status: "ok" }; },
+    add: async (messages, metadata, key) => { calls.push({ messages, metadata, key }); return { status: "ok", action: "direct" }; },
     distill: async () => ({ status: "ok", summary: "durable summary", source_fingerprint: "fp", metadata: {} }),
   };
   const outbox = new Outbox(options(f), client);
@@ -113,7 +135,7 @@ test("turn, distill and summary are persisted before receipts", async () => {
 test("server failure retains the identical job for a later retry", async () => {
   const f = await fixture();
   let attempts = 0;
-  const client = { add: async () => { attempts += 1; if (attempts === 1) throw new HttpError(500); return { status: "ok" }; },
+  const client = { add: async () => { attempts += 1; if (attempts === 1) throw new HttpError(500); return { status: "ok", action: "direct" }; },
     distill: async () => ({ status: "skipped", reason: "too_short" }) };
   const outbox = new Outbox(options(f), client);
   await outbox.init();
@@ -145,7 +167,7 @@ test("permanent rejection becomes held without deleting evidence", async () => {
 test("a transient 409 is replayed before any held decision", async () => {
   const f = await fixture();
   let attempts = 0;
-  const client = { add: async () => { attempts += 1; if (attempts === 1) throw new HttpError(409); return { status: "ok", idempotency_replayed: true }; },
+  const client = { add: async () => { attempts += 1; if (attempts === 1) throw new HttpError(409); return { status: "ok", action: "direct", idempotency_replayed: true }; },
     distill: async () => ({ status: "skipped", reason: "too_short" }) };
   const outbox = new Outbox(options(f), client);
   await outbox.init();
@@ -185,10 +207,163 @@ test("persistent 409 is held only after bounded replay attempts", async () => {
   await cleanup(outbox, f.root);
 });
 
+test("outbox refuses every write path when this instance no longer owns the lease", async () => {
+  const f = await fixture();
+  let attempts = 0;
+  const outbox = new Outbox(options(f), { add: async () => { attempts += 1; return { status: "ok", action: "direct" }; } });
+  await outbox.init();
+  const file = outbox.jobFile("turn", "ownership-test");
+  const job = { ...payload(f), key: "ownership-test", scopeKey: outbox.options.scopeKey };
+  await writeFile(file, JSON.stringify(job));
+  outbox.ownsLock = false;
+  await assert.rejects(outbox.processTurn(file, job, JSON.stringify(job)), /outbox_not_owner/);
+  assert.equal(attempts, 0);
+  assert.ok(await readFile(file, "utf8"));
+  await cleanup(outbox, f.root);
+});
+
+test("outbox verifies the lease file before sending and does not acknowledge a replaced lease", async () => {
+  const f = await fixture();
+  let attempts = 0;
+  const outbox = new Outbox(options(f), { add: async () => { attempts += 1; return { status: "ok", action: "direct" }; } });
+  await outbox.init();
+  await writeFile(path.join(outbox.lockDir, "pid.json"), JSON.stringify({ pid: process.pid, lease: "replaced" }));
+  const raw = JSON.stringify(payload(f, { key: "replaced-lease", scopeKey: outbox.options.scopeKey }));
+  await assert.rejects(outbox.processTurn(path.join(outbox.options.spoolDir, "turn-replaced.json"),
+    JSON.parse(raw), raw), /outbox_not_owner/);
+  assert.equal(attempts, 0);
+  await cleanup(outbox, f.root);
+});
+
+test("outbox takes over a dead owner's lock and resumes durable work", async () => {
+  const f = await fixture();
+  let attempts = 0;
+  const opts = options(f);
+  await mkdir(path.join(opts.spoolDir, ".owner"), { recursive: true });
+  await writeFile(path.join(opts.spoolDir, ".owner", "pid.json"), JSON.stringify({ pid: 99999999, lease: "dead" }));
+  const outbox = new Outbox(opts, { add: async () => { attempts += 1; return { status: "ok", action: "direct" }; },
+    distill: async () => ({ status: "skipped", reason: "too_short" }) });
+  await outbox.init();
+  await outbox.enqueueTurn(payload(f));
+  await outbox.flush();
+  assert.equal(attempts, 1);
+  await cleanup(outbox, f.root);
+});
+
+test("parallel stale-owner starters serialize recovery and only the winner owns the lease", async () => {
+  const f = await fixture();
+  const opts = options(f);
+  await mkdir(path.join(opts.spoolDir, ".owner"), { recursive: true });
+  await writeFile(path.join(opts.spoolDir, ".owner", "pid.json"), JSON.stringify({ pid: 99999999, lease: "observed-dead" }));
+  const first = new Outbox(opts, { add: async () => ({ status: "ok", action: "direct" }) });
+  const second = new Outbox(opts, { add: async () => ({ status: "ok", action: "direct" }) });
+
+  // Hold both contenders after their initial observation so both saw the same
+  // stale lease before either can create the recovery gate.
+  let arrived = 0;
+  let release;
+  const barrier = new Promise(resolve => { release = resolve; });
+  for (const outbox of [first, second]) {
+    const read = outbox.readOwnerLease.bind(outbox);
+    let initialRead = true;
+    outbox.readOwnerLease = async directory => {
+      const owner = await read(directory);
+      if (directory === outbox.lockDir && initialRead) {
+        initialRead = false;
+        arrived += 1;
+        if (arrived === 2) release();
+        await barrier;
+      }
+      return owner;
+    };
+  }
+
+  const results = await Promise.allSettled([first.init(), second.init()]);
+  const winners = [first, second].filter(outbox => outbox.ownsLock);
+  assert.equal(winners.length, 1);
+  const winner = winners[0];
+  const loser = winner === first ? second : first;
+  const rejected = results.find(result => result.status === "rejected");
+  assert.ok(rejected);
+  assert.match(String(rejected.reason?.message), /outbox_(?:in_use|recovery_in_progress|owner_changed)/);
+
+  const ownerFile = path.join(opts.spoolDir, ".owner", "pid.json");
+  const winningLease = JSON.parse(await readFile(ownerFile, "utf8"));
+  assert.deepEqual(winningLease, { pid: process.pid, lease: winner.lease });
+  assert.ok(!(await readdir(opts.spoolDir)).includes(".owner-recovery"));
+  await loser.close();
+  assert.deepEqual(JSON.parse(await readFile(ownerFile, "utf8")), winningLease);
+  await cleanup(winner, f.root);
+});
+
+test("an existing owner-recovery gate fails closed without changing the stale owner", async () => {
+  const f = await fixture();
+  const opts = options(f);
+  const ownerDir = path.join(opts.spoolDir, ".owner");
+  await mkdir(ownerDir, { recursive: true });
+  const stale = { pid: 99999999, lease: "still-observed" };
+  await writeFile(path.join(ownerDir, "pid.json"), JSON.stringify(stale));
+  const gateDir = path.join(opts.spoolDir, ".owner-recovery");
+  await mkdir(gateDir);
+  const gateMarker = { pid: process.pid, lease: "recovery-already-in-progress" };
+  await writeFile(path.join(gateDir, "pid.json"), JSON.stringify(gateMarker));
+  const outbox = new Outbox(opts, { add: async () => ({ status: "ok", action: "direct" }) });
+  await assert.rejects(outbox.init(), /outbox_recovery_in_progress/);
+  assert.deepEqual(JSON.parse(await readFile(path.join(ownerDir, "pid.json"), "utf8")), stale);
+  assert.deepEqual(JSON.parse(await readFile(path.join(gateDir, "pid.json"), "utf8")), gateMarker);
+  await rm(f.root, { recursive: true, force: true });
+});
+
+test("owner initialization failure preserves an intervening foreign lease", async () => {
+  const f = await fixture();
+  const outbox = new Outbox(options(f), { add: async () => ({ status: "ok", action: "direct" }) });
+  const foreign = { pid: 99999999, lease: "foreign-intervening-lease" };
+  outbox.writeOwnerLease = async () => {
+    await writeFile(path.join(outbox.lockDir, "pid.json"), JSON.stringify(foreign));
+    throw new Error("injected_owner_init_failure");
+  };
+  await assert.rejects(outbox.init(), /injected_owner_init_failure/);
+  assert.deepEqual(JSON.parse(await readFile(path.join(outbox.lockDir, "pid.json"), "utf8")), foreign);
+  await rm(f.root, { recursive: true, force: true });
+});
+
+test("a live owner's lease cannot be taken by a second outbox instance", async () => {
+  const f = await fixture();
+  const opts = options(f);
+  const first = new Outbox(opts, { add: async () => ({ status: "ok", action: "direct" }) });
+  const second = new Outbox(opts, { add: async () => ({ status: "ok", action: "direct" }) });
+  await first.init();
+  await assert.rejects(second.init(), /outbox_in_use/);
+  assert.equal(second.ownsLock, false);
+  await first.close();
+  await second.init();
+  assert.equal(second.ownsLock, true);
+  await cleanup(second, f.root);
+});
+
+test("gated and unknown acknowledgements are held once with a structured outcome", async t => {
+  for (const outcome of ["gated", "partial", "unknown"]) await t.test(outcome, async () => {
+    const f = await fixture();
+    let attempts = 0;
+    const response = outcome === "unknown" ? { status: "ok" } : { status: "ok", write_outcome: outcome };
+    const outbox = new Outbox(options(f), { add: async () => { attempts += 1; return response; },
+      distill: async () => ({ status: "skipped", reason: "too_short" }) });
+    await outbox.init();
+    await outbox.enqueueTurn(payload(f));
+    await outbox.flush();
+    assert.equal(attempts, 1);
+    const held = (await readdir(outbox.options.spoolDir)).find(name => name.startsWith("turn-") && name.endsWith(".held"));
+    assert.ok(held);
+    const receipt = JSON.parse(await readFile(path.join(outbox.receiptDir, `held-${held.slice(0, -5)}.json`), "utf8"));
+    assert.equal(receipt.writeOutcome, outcome);
+    await cleanup(outbox, f.root);
+  });
+});
+
 test("restart drains durable work and deduplicates acknowledged turns", async () => {
   const f = await fixture();
   let attempts = 0;
-  const client = { add: async () => { attempts += 1; if (attempts === 1) throw new HttpError(503); return { status: "ok" }; },
+  const client = { add: async () => { attempts += 1; if (attempts === 1) throw new HttpError(503); return { status: "ok", action: "direct" }; },
     distill: async () => ({ status: "skipped", reason: "too_short" }) };
   const first = new Outbox(options(f), client);
   await first.init();
@@ -208,7 +383,7 @@ test("restart drains durable work and deduplicates acknowledged turns", async ()
 test("out-of-scope work is held instead of written", async () => {
   const f = await fixture();
   let writes = 0;
-  const client = { add: async () => { writes += 1; return { status: "ok" }; } };
+  const client = { add: async () => { writes += 1; return { status: "ok", action: "direct" }; } };
   const outbox = new Outbox(options(f), client);
   await outbox.init();
   await outbox.enqueueTurn(payload(f, { cwd: "/not-allowed" }));
@@ -254,7 +429,7 @@ test("stable keys are deterministic and input sensitive", () => {
 test("throttled distill reschedules from retry_after_sec instead of polling", async () => {
   const f = await fixture();
   let calls = 0;
-  const client = { add: async () => ({ status: "ok" }),
+  const client = { add: async () => ({ status: "ok", action: "direct" }),
     distill: async () => { calls += 1; return { status: "skipped", reason: "throttled", retry_after_sec: 3600 }; } };
   const outbox = new Outbox(options(f), client);
   await outbox.init();
@@ -278,7 +453,7 @@ test("throttled distill reschedules from retry_after_sec instead of polling", as
 test("throttled distill gives up after bounded attempts", async () => {
   const f = await fixture();
   let calls = 0;
-  const client = { add: async () => ({ status: "ok" }),
+  const client = { add: async () => ({ status: "ok", action: "direct" }),
     distill: async () => { calls += 1; return { status: "skipped", reason: "throttled" }; } };
   const outbox = new Outbox(options(f), client);
   await outbox.init();
@@ -314,9 +489,17 @@ async function loadTools(f, config, handler) {
     req.on("end", () => {
       const parsed = body ? JSON.parse(body) : {};
       seen.push({ method: req.method, url: req.url, body: parsed, auth: req.headers.authorization });
-      const out = handler(req.url, parsed);
-      res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify(out));
+      try {
+        const out = handler(req.url, parsed);
+        const status = out?.__httpStatus || 200;
+        const body = { ...out };
+        delete body.__httpStatus;
+        res.writeHead(status, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(body));
+      } catch {
+        res.writeHead(500, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ status: "error" }));
+      }
     });
   });
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -342,7 +525,7 @@ async function loadTools(f, config, handler) {
     server.close();
     return shutdown;
   };
-  return { tools, seen, ctx, restore };
+  return { tools, seen, ctx, handlers, restore };
 }
 
 test("memory tools act only on the configured scope and never expose the token", async () => {
@@ -350,7 +533,7 @@ test("memory tools act only on the configured scope and never expose the token",
   process.env.AIDUMEI_PI_ALLOWED_ROOTS = f.cwd;
   const { tools, seen, ctx, restore } = await loadTools(f, {}, url => {
     if (url.startsWith("/search")) return { results: [{ id: "mem-00000001", memory: "tea" }] };
-    if (url.startsWith("/add")) return { status: "ok" };
+    if (url.startsWith("/add")) return { status: "ok", action: "direct" };
     if (url.startsWith("/delete")) return { status: "committed" };
     return {};
   });
@@ -370,6 +553,94 @@ test("memory tools act only on the configured scope and never expose the token",
     assert.equal(add.auth, "Bearer test-token");
     await assert.rejects(tools.get("memory_search").execute("t3", { query: "x" }, undefined, undefined,
       { ...ctx, cwd: f.root }), /workspace not allowed/);
+  } finally {
+    delete process.env.AIDUMEI_PI_ALLOWED_ROOTS;
+    await restore();
+    await rm(f.root, { recursive: true, force: true });
+  }
+});
+
+test("memory_remember reports each outcome and never calls a gated or unknown write stored", async t => {
+  const cases = [
+    { name: "stored", response: { status: "ok", action: "direct" }, includes: ["Stored in aiduMEI."], stored: true },
+    { name: "gated", response: { status: "ok", action: "gated" }, includes: ["Not stored", "declined"], stored: false },
+    { name: "partial", response: { status: "partial" }, includes: ["Partially stored"], stored: false },
+    { name: "local_only", response: { status: "ok", action: "local_only" }, includes: ["locally only"], stored: true },
+    { name: "deferred", response: { status: "accepted", durable: false }, includes: ["not yet confirmed"], stored: false },
+    { name: "unknown", response: { status: "ok" }, error: /outcome is unknown/ },
+  ];
+  for (const item of cases) await t.test(item.name, async () => {
+    const f = await fixture();
+    process.env.AIDUMEI_PI_ALLOWED_ROOTS = f.cwd;
+    const { tools, ctx, restore } = await loadTools(f, {}, url => url.startsWith("/add")
+      ? item.response : { status: "ok", recall_verdict: "not_found", results: [] });
+    try {
+      const call = tools.get("memory_remember").execute("remember", { content: "a test fact" }, undefined, undefined, ctx);
+      if (item.error) {
+        await assert.rejects(call, item.error);
+      } else {
+        const result = await call;
+        for (const text of item.includes) assert.ok(result.content[0].text.includes(text));
+        assert.equal(result.details.stored, item.stored);
+      }
+    } finally {
+      delete process.env.AIDUMEI_PI_ALLOWED_ROOTS;
+      await restore();
+      await rm(f.root, { recursive: true, force: true });
+    }
+  });
+});
+
+test("Pi automatic recall keeps the surviving leg visible and labels every verdict", async t => {
+  const cases = [
+    { name: "found", search: { status: "ok", recall_verdict: "found", results: [{ memory: "confirmed fact" }] },
+      core: { blocks: {} }, includes: ["confirmed fact"], excludes: ["No reliable matching memory"] },
+    { name: "not_found", search: { status: "ok", recall_verdict: "not_found", results: [] },
+      core: { blocks: { persona: { content: "core remains useful" } } }, includes: ["No reliable matching memory", "core remains useful"], excludes: [] },
+    { name: "degraded", search: { status: "ok", recall_verdict: "degraded", results: [{ memory: "weak output" }] },
+      core: { blocks: {} }, includes: ["Do not conclude that the memory does not exist"], excludes: ["weak output"] },
+    { name: "core leg fails", search: { status: "ok", recall_verdict: "found", results: [{ memory: "search leg survives" }] },
+      core: { __httpStatus: 503 }, includes: ["search leg survives", "Core memory is unavailable"], excludes: [] },
+    { name: "search leg fails", search: { __httpStatus: 503 },
+      core: { blocks: { persona: { content: "core leg survives" } } },
+      includes: ["core leg survives", "Do not conclude that the memory does not exist"], excludes: [] },
+  ];
+  for (const item of cases) await t.test(item.name, async () => {
+    const f = await fixture();
+    process.env.AIDUMEI_PI_ALLOWED_ROOTS = f.cwd;
+    const loaded = await loadTools(f, {}, url => url.startsWith("/api/core-memory") ? item.core : item.search);
+    try {
+      const event = loaded.handlers.get("before_agent_start");
+      const result = await event({ messageType: "user", prompt: "what do I recall?" }, loaded.ctx);
+      assert.ok(result?.message?.content);
+      for (const text of item.includes) assert.ok(result.message.content.includes(text));
+      for (const text of item.excludes) assert.ok(!result.message.content.includes(text));
+      const request = loaded.seen.find(row => row.url === "/search");
+      assert.equal(request.body.include_weak_candidates, undefined);
+    } finally {
+      delete process.env.AIDUMEI_PI_ALLOWED_ROOTS;
+      await loaded.restore();
+      await rm(f.root, { recursive: true, force: true });
+    }
+  });
+});
+
+test("Pi explicit search exposes weak candidates only with review warnings", async () => {
+  const f = await fixture();
+  process.env.AIDUMEI_PI_ALLOWED_ROOTS = f.cwd;
+  const { tools, seen, ctx, restore } = await loadTools(f, {}, url => url.startsWith("/search")
+    ? { status: "ok", recall_verdict: "not_found", weak_candidate_count: 1,
+      results: [{ id: "weak-id", memory: "weak candidate", score: 0.4, _recall_weak_candidate: true }] }
+    : { blocks: {} });
+  try {
+    const result = await tools.get("memory_search").execute("weak", { query: "explicit review" }, undefined, undefined, ctx);
+    assert.match(result.content[0].text, /Weak candidates are shown only for review/);
+    assert.match(result.content[0].text, /WEAK CANDIDATE — do not rely on this as evidence/);
+    assert.match(result.content[0].text, /weak candidate/);
+    assert.equal(result.details.recall_verdict, "not_found");
+    assert.equal(result.details.weak_candidate_count, 1);
+    const request = seen.find(row => row.url === "/search");
+    assert.equal(request.body.include_weak_candidates, true);
   } finally {
     delete process.env.AIDUMEI_PI_ALLOWED_ROOTS;
     await restore();

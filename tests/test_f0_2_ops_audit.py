@@ -308,11 +308,16 @@ def test_upgrade_scripts_use_portable_timer_and_live_smoke():
     helper = ROOT / "scripts/upgrade_gate_common.sh"
     shell = helper.read_text(encoding="utf-8")
     assert "time.monotonic_ns" in shell
-    for script in ("pre-upgrade-check.sh", "post-upgrade-check.sh"):
-        src = (ROOT / "scripts" / script).read_text(encoding="utf-8")
-        assert "date +%s%3N" not in src
-        assert "run_upgrade_smoke" in src
-        assert "upgrade_now_ms" in src
+    pre = (ROOT / "scripts" / "pre-upgrade-check.sh").read_text(encoding="utf-8")
+    assert "date +%s%3N" not in pre
+    assert "run_upgrade_smoke" in pre and "upgrade_now_ms" in pre
+    native = (ROOT / "scripts" / "post-upgrade-native-check.sh").read_text(encoding="utf-8")
+    pi = (ROOT / "scripts" / "post-upgrade-pi-check.sh").read_text(encoding="utf-8")
+    assert "e2e_smoke.py" in native
+    assert "pi_maintenance_seal.py" in pi
+    assert "run-deployed-service-cli.py" in pi
+    dispatcher = (ROOT / "scripts" / "post-upgrade-check.sh").read_text(encoding="utf-8")
+    assert "[native|pi]" in dispatcher
     cmd = f'VENV_PY="{sys.executable}"; source "{helper}"; a=$(upgrade_now_ms); b=$(upgrade_now_ms); test "$b" -ge "$a"'
     assert subprocess.run(["bash", "-c", cmd], capture_output=True).returncode == 0
 

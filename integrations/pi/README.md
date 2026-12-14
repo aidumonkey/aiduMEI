@@ -66,6 +66,10 @@ node integrations/pi/manage.mjs uninstall --yes
 
 卸载保留 aiduMEI 记忆、outbox 和回执，便于重装后续传；不会删除服务端数据。
 
+## Outbox owner recovery
+
+Startup intentionally fails closed when `.owner-recovery` exists in the scope's outbox directory. This directory serializes stale-owner recovery and is never reclaimed automatically. Its `pid.json` records the recovering process PID and lease for diagnosis. Remove the recovery directory manually only after confirming there is no active recovery process and no live owner in `.owner/pid.json`. If ownership is uncertain, leave the gate in place.
+
 ## 隔离测试
 
 ```bash

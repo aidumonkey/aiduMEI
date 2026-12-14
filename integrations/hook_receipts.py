@@ -9,27 +9,61 @@ import sys
 import time
 
 
-def add_result(http_status, response):
+_WRITE_OUTCOMES = frozenset({"stored", "gated", "partial", "local_only", "deferred", "unknown"})
+
+
+def add_outcome(http_status, response):
+    """Return the stable public write outcome without trusting unknown fields."""
     if not isinstance(response, dict):
-        response = {}
+        return "unknown"
     status, action = response.get("status"), response.get("action")
     if (http_status == 202 or status in ("accepted", "queued", "pending", "coalesce_buffered")
             or action in ("async_queued", "coalesce_buffered", "coalesce_flushed")
             or response.get("durable") is False):
-        return "pending"
+        return "deferred"
+    if status == "partial":
+        return "partial"
     if status != "ok":
-        return "unconfirmed"
+        return "unknown"
+    reported = response.get("write_outcome")
+    if reported is not None:
+        return reported if reported in _WRITE_OUTCOMES else "unknown"
     if action == "gated":
         return "gated"
-    if action in ("local_only", "deferred_distillation"):
-        return "local_stored"
+    if action == "local_only":
+        return "local_only"
+    if action == "deferred_distillation":
+        return "deferred"
     if action == "direct" and response.get("distillation") in (
             "skipped_llm_error", "skipped_llm_content_rejected", "deferred_distillation", "local_only"):
-        return "local_stored"
+        return "deferred"
     if response.get("distillation"):
-        return "unconfirmed"
+        return "unknown"
+    if response.get("gated") and action != "gated":
+        return "partial"
     if action == "direct" or (action is None and response.get("durable") is True):
+        return "stored"
+    return "unknown"
+
+
+def add_result(http_status, response):
+    """Legacy receipt label, retained while write_outcome is added additively."""
+    outcome = add_outcome(http_status, response)
+    if outcome == "stored":
         return "confirmed"
+    if outcome == "gated":
+        return "gated"
+    if outcome == "partial":
+        return "partial"
+    if outcome == "local_only":
+        return "local_stored"
+    if outcome == "deferred":
+        if (isinstance(response, dict) and (http_status == 202
+                or response.get("status") in ("accepted", "queued", "pending", "coalesce_buffered")
+                or response.get("action") in ("async_queued", "coalesce_buffered", "coalesce_flushed")
+                or response.get("durable") is False)):
+            return "pending"
+        return "local_stored"
     return "unconfirmed"
 
 
@@ -69,7 +103,14 @@ def receipt(hook, phase, result, sid, *, foreground=False, **fields):
         directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
             info = os.fstat(directory)
-            if info.st_uid != os.geteuid() or info.st_mode & 0o022:
+            if info.st_uid != os.geteuid():
+                raise OSError("unsafe directory")
+            # A pre-created log directory may inherit a permissive umask. Lock
+            # it down before accepting a receipt, then re-check the descriptor.
+            if stat.S_IMODE(info.st_mode) & 0o077:
+                os.fchmod(directory, 0o700)
+                info = os.fstat(directory)
+            if info.st_mode & 0o022:
                 raise OSError("unsafe directory")
             # All three workers use the same directory lock, including during rotation.
             deadline = time.monotonic() + 0.1

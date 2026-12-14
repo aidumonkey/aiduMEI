@@ -98,6 +98,25 @@ def _fold_metadata(sources: list[dict]) -> dict:
     return {"method": "full_text", "candidate_count": len(sources), "sources": sources}
 
 
+def apply_recall_output_floor(results: list, floor: float, *, include_weak: bool = False,
+                              rescued: list | None = None) -> tuple[list, int]:
+    """Filter weak output rows unless the caller explicitly requested review candidates.
+
+    Unscored rows are preserved for compatibility. A successful rerank may rescue
+    only the exact candidate objects it evaluated in this request.
+    """
+    rows = results if isinstance(results, list) else []
+    if include_weak or floor <= 0.0 or not rows:
+        return rows, 0
+    rescued_ids = {id(row) for row in (rescued or [])}
+    kept = [row for row in rows
+            if not isinstance(row, dict)
+            or not isinstance(row.get("score"), (int, float))
+            or float(row["score"]) >= floor
+            or id(row) in rescued_ids]
+    return kept, len(rows) - len(kept)
+
+
 def _sanitize_existing_fold(item: dict, user_id: str, bank_id: str) -> dict:
     if "_duplicate_fold" not in item:
         return item

@@ -31,6 +31,7 @@ POST /search
 POST /search_trace
 GET /recent
 GET /stats
+GET /memory
 GET /tombstones
 GET /events/history
 GET /opinions

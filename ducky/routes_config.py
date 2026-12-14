@@ -557,6 +557,7 @@ def register_config_routes(app: FastAPI) -> None:
             check_ui_password,
             hash_password,
             revoke_all_sessions,
+            retire_initial_password,
             write_password_hash,
         )
 
@@ -576,6 +577,7 @@ def register_config_routes(app: FastAPI) -> None:
 
         if not write_password_hash(hash_password(new)):
             return {"status": "error", "detail": "更新失败：无法写入口令哈希文件"}
+        retire_initial_password()
 
         # 🔴v20.3.2-beta（外审 M-2）：**不再把明文口令写进 os.environ。**
         # 上一行 write_password_hash() 已经落盘哈希，门禁判据读的就是那个文件，

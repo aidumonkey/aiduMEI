@@ -104,6 +104,20 @@ def test_snapshot_captures_content_and_reason():
     assert rows[0]["reason"] == "用户要求遗忘"
     assert rows[0]["actor"] == "agent_a"
     assert rows[0]["restored_at"] is None
+    assert rows[0]["snapshot_expires_at"] is not None
+    assert rows[0]["can_restore"] is True
+
+
+def test_expired_tombstone_is_reported_as_not_restorable():
+    _seed_memory("mem-expired", "保留期已结束")
+    tid = snapshot_before_delete("mem-expired", user_id="tenant_a")
+    conn = utils.get_facts_conn()
+    conn.execute("UPDATE tombstones SET snapshot_expires_at=1 WHERE tombstone_id=?", (tid,))
+    conn.commit()
+    rows = list_tombstones("tenant_a")
+    row = next(item for item in rows if item["tombstone_id"] == tid)
+    assert row["snapshot_expires_at"] == 1
+    assert row["can_restore"] is False
 
 
 def test_snapshot_empty_memory_returns_none():

@@ -200,6 +200,31 @@ def test_parent_symlink_member_is_rejected(snapshot, tmp_path):
     assert_failed(apply(backup, tmp_path / 'target'))
 
 
+def test_bundle_excludes_credentials_and_key_directories(tmp_path):
+    source = tmp_path / 'secret-source'
+    source.mkdir()
+    (source / '.env').write_text('SYNTHETIC=not-a-credential')
+    (source / '.ui_initial_password').write_text('synthetic-bootstrap')
+    (source / '.ui_password_hash').write_text('synthetic-hash')
+    (source / 'agent_keys.json').write_text('{"keys":[]}')
+    (source / 'agent.key').write_text('synthetic-key')
+    key_dir = source / 'aidumei-keys'
+    key_dir.mkdir()
+    (key_dir / 'dudu.key').write_text('synthetic-key')
+    (source / 'keep.txt').write_text('ordinary data')
+
+    inventory = bundle._inventory(source)
+    sqlite_names, omitted = bundle._payload(source, inventory)
+    target = tmp_path / 'payload'
+    target.mkdir()
+    bundle._create_payload(source, target, inventory, sqlite_names, omitted)
+
+    assert set(omitted) == {'.env', '.ui_initial_password', '.ui_password_hash',
+                            'agent_keys.json', 'agent.key', 'aidumei-keys', 'aidumei-keys/dudu.key'}
+    assert sorted(path.name for path in target.iterdir()) == ['keep.txt']
+    assert (target / 'keep.txt').read_text() == 'ordinary data'
+
+
 def test_create_refuses_links_nested_roots_and_invalid_label(snapshot, tmp_path):
     source, _ = snapshot
     outside = tmp_path / 'outside'; outside.write_text('outside')

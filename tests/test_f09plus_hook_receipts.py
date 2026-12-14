@@ -97,6 +97,14 @@ def assert_private(rows, text, session=SESSION):
         assert secret not in text
 
 
+def _expected_write_outcome(code, response):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("hook_receipts_expected", ROOT / "integrations/hook_receipts.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.add_outcome(code, response)
+
+
 @pytest.mark.parametrize("code,response,expected", [
     (200, {"status": "ok", "action": "direct"}, "confirmed"),
     (200, {"status": "ok"}, "unconfirmed"),
@@ -121,6 +129,7 @@ def test_ingest_async_receipts_are_private_and_truthful(tmp_path, code, response
     assert run.returncode == 0 and not run.stdout and not run.stderr
     assert len(calls) == 1 and calls[0][1]["messages"][0]["content"] == PRIVATE
     assert [x["result"] for x in rows] == ["started", expected]
+    assert rows[-1]["write_outcome"] == _expected_write_outcome(code, response)
     assert len({x["request_hash"] for x in rows}) == 1
     assert_private(rows, text, "cc-" + SESSION)
 
@@ -196,6 +205,7 @@ def test_distill_add_status_cannot_claim_pending_is_stored(tmp_path, code, respo
     rows = json_receipts(text)
     assert run.returncode == 0 and len(calls) == 2 and run.stdout.strip() == "{}"
     assert rows[-1]["result"] == expected
+    assert rows[-1]["write_outcome"] == _expected_write_outcome(code, response)
     assert_private(rows, text)
 
 
@@ -306,3 +316,22 @@ def test_existing_log_rotation_and_unsafe_targets(tmp_path, monkeypatch, capsys)
     mod.receipt("inject", "search", "unknown", SESSION)
     assert attempts and time.monotonic() - started < 1
     assert capsys.readouterr().err.strip() == "[aidumem] receipt_unavailable"
+
+
+@pytest.mark.parametrize("code,response,expected", [
+    (200, {"status": "ok", "action": "direct"}, "stored"),
+    (200, {"status": "ok", "action": "direct", "gated": [{"reason": "mixed"}]}, "partial"),
+    (200, {"status": "ok", "action": "gated"}, "gated"),
+    (200, {"status": "partial"}, "partial"),
+    (200, {"status": "ok", "action": "local_only"}, "local_only"),
+    (200, {"status": "ok", "action": "deferred_distillation"}, "deferred"),
+    (200, {"status": "accepted", "durable": False}, "deferred"),
+    (200, {"status": "error"}, "unknown"),
+    (200, {"status": "ok", "write_outcome": "invented"}, "unknown"),
+])
+def test_write_outcome_contract_is_closed_and_conservative(code, response, expected):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("hook_receipts_contract", ROOT / "integrations/hook_receipts.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.add_outcome(code, response) == expected

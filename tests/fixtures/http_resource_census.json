@@ -135,6 +135,13 @@
  {
   "app": "alias",
   "method": "GET",
+  "path": "/memory",
+  "source": "ducky/hot/crud.py",
+  "resource": "memory-or-instance-state"
+ },
+ {
+  "app": "alias",
+  "method": "GET",
   "path": "/tombstones",
   "source": "ducky/hot/crud.py",
   "resource": "memory-or-instance-state"

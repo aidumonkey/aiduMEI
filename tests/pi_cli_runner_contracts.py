@@ -229,7 +229,10 @@ def _probe_deployed(module, base):
               "--token-file", str(token_file), "--user", user, "--bank", bank,
               "--confirm-scope", user + "/" + bank, "--receipt", str(receipt)]
 
-    def run(command, *, env, **kwargs):
+    def run(command, *, env=None, **kwargs):
+        if command[-1:] == ["--version"]:
+            assert not requests, "Pi compatibility must be checked before API access"
+            return SimpleNamespace(returncode=0, stdout="Pi 1.10.0\n", stderr="")
         _assert_child_isolated(env, token, user, bank, token_file, api)
         assert env["AIDUMEI_PI_DEPLOYED_ACK"] == user + "/" + bank
         assert env["AIDUMEI_PI_BACKEND_KIND"] == "deployed"
@@ -263,6 +266,23 @@ def _probe_deployed(module, base):
         assert len(children) == 3
         assert all(r["auth"] == "Bearer " + token for r in requests)
         assert not any(r["path"] in ("/add", "/delete") for r in requests)
+        assert report["piVersion"] == "1.10.0"
+        assert report["piSupportedSeries"] == ["1.6", "1.7", "1.10"]
+
+        unsupported_receipt = base / "unsupported-pi.json"
+        unsupported = common.copy()
+        unsupported[unsupported.index("--receipt") + 1] = str(unsupported_receipt)
+        request_count = len(requests)
+        child_count = len(children)
+        def unsupported_version(command, **_kwargs):
+            assert command[-1:] == ["--version"]
+            return SimpleNamespace(returncode=0, stdout="Pi 1.8.0\n", stderr="")
+        with patch.object(module, "subprocess", SimpleNamespace(run=unsupported_version)), patch.object(sys, "argv", unsupported), redirect_stdout(output), redirect_stderr(output):
+            assert module.main() == 1
+        unsupported_report = json.loads(unsupported_receipt.read_text())
+        assert "outside the supported compatibility matrix" in unsupported_report["error"]
+        assert len(requests) == request_count and len(children) == child_count
+
         denials = [r for r in requests if r["path"] == "/search" and
                    (r["scope"]["user_id"] != user or r["scope"]["caller_user_id"] != user)]
         assert len(denials) == 2

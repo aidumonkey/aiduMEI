@@ -12,7 +12,8 @@
 | `consolidator.py` | Memory consolidation/refinement job | Yes | Yes | Scheduled maintenance |
 | `backup_gate.sh` | Create/verify backups and enforce upgrade gate | Creates backup files | Yes | Before upgrades and as scheduled backups |
 | `pre-upgrade-check.sh` | Upgrade gate and readiness checks | No | Yes | Before upgrade |
-| `post-upgrade-check.sh` | Post-upgrade validation | No | Yes | After upgrade |
+| `post-upgrade-check.sh native` | Native API health, stats and isolated E2E gate | Writes a temporary E2E memory | Yes | After a native service upgrade |
+| `post-upgrade-check.sh pi` | Verifies the jack/HEAD/Pi/extension acceptance record, then runs deployed Pi acceptance in a dedicated test scope | Writes and cleans the explicitly named test scope | Yes | After Pi deployment |
 | `restore_backup.py` | Replay Qdrant snapshot through live API | Yes | Replays points | Recovery, after backup verification |
 | `restore_from_facts.py` | Rebuild vector memories from facts DB | Yes | Replays facts | Facts-based recovery only |
 | `restore_bg.py` | Background restore variant | Yes | Replays points | Long-running recovery |

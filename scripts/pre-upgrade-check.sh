@@ -97,19 +97,20 @@ fi
 #   中间包裹写进 TMPDIR，避免 BACKUP_ROOT 被人指到仓内时把自己卷进归档。
 TS="$(date +%Y%m%d_%H%M%S)"
 CODE_BACKUP_DIR="${BACKUP_ROOT}/aidumem.bak-pre-upgrade-${TS}"
+CODE_BACKUP_COMMIT="$(git -C "${REPO_ROOT}" rev-parse --verify 'HEAD^{commit}' 2>/dev/null || true)"
 echo "  📦 备份代码仓 ${REPO_ROOT} → ${CODE_BACKUP_DIR}"
 CODE_TMP_TAR="$(mktemp "${TMPDIR:-/tmp}/aidumem_code_bak_XXXXXX.tar")"
-if tar -cf "${CODE_TMP_TAR}" \
-        --exclude='venv' --exclude='.venv' --exclude='__pycache__' \
-        --exclude='*.tar.gz' --exclude='*.bak-*' \
-        -C "${REPO_ROOT}" . 2>/dev/null \
+if [[ "${CODE_BACKUP_COMMIT}" =~ ^[0-9a-f]{40}$ ]] \
+   && git -C "${REPO_ROOT}" archive --format=tar --output="${CODE_TMP_TAR}" "${CODE_BACKUP_COMMIT}" \
    && mkdir -p "${CODE_BACKUP_DIR}" \
-   && tar -xf "${CODE_TMP_TAR}" -C "${CODE_BACKUP_DIR}" 2>/dev/null; then
+   && tar -xf "${CODE_TMP_TAR}" -C "${CODE_BACKUP_DIR}" 2>/dev/null \
+   && printf '%s\n' "${CODE_BACKUP_COMMIT}" > "${CODE_BACKUP_DIR}/SOURCE_COMMIT"; then
   rm -f "${CODE_TMP_TAR}"
-  ok "代码仓备份完成: ${CODE_BACKUP_DIR}"
+  chmod 600 "${CODE_BACKUP_DIR}/SOURCE_COMMIT"
+  ok "代码仓精确提交备份完成: ${CODE_BACKUP_COMMIT} (${CODE_BACKUP_DIR})"
 else
   rm -f "${CODE_TMP_TAR}"
-  bad "代码仓备份失败（tar 异常）"
+  bad "代码仓精确提交备份失败（Git archive 异常）"
 fi
 
 # ============================================================================

@@ -224,6 +224,73 @@ def test_route_workspace_hit_is_found(search_client, monkeypatch):
     assert body["verdict_basis"] == "workspace_hit"
 
 
+def test_explicit_search_can_show_weak_candidates_with_warning_metadata(search_client, monkeypatch):
+    client, mp = search_client
+    monkeypatch.setenv(_VERDICT_THRESHOLD_ENV, "0.5")
+    monkeypatch.delenv("AIDUMEM_RECALL_SCORE_FLOOR", raising=False)
+    hits = [{"id": "weak", "memory": "weak candidate", "score": 0.4},
+            {"id": "strong", "memory": "reliable candidate", "score": 0.8}]
+    mp.setattr(hot_search, "lazy_import_hybrid",
+               lambda: (lambda mem, q, uid, limit, **kw: list(hits)))
+
+    ordinary = _post(client, query="review weak evidence").json()
+    assert [row["id"] for row in ordinary["results"]] == ["strong"]
+    assert "weak_candidate_count" not in ordinary
+
+    explicit = client.post("/search", json={"query": "review weak evidence", "user_id": "wpc_user",
+                                            "include_weak_candidates": True}).json()
+    assert [row["id"] for row in explicit["results"]] == ["weak", "strong"]
+    assert explicit["weak_candidate_count"] == 1
+    assert explicit["results"][0]["_recall_weak_candidate"] is True
+
+
+def test_explicit_search_preserves_weak_only_candidates_as_not_found(search_client, monkeypatch):
+    client, mp = search_client
+    monkeypatch.setenv(_VERDICT_THRESHOLD_ENV, "0.5")
+    monkeypatch.delenv("AIDUMEM_RECALL_SCORE_FLOOR", raising=False)
+    hits = [{"id": "weak", "memory": "weak candidate", "score": 0.4}]
+    mp.setattr(hot_search, "lazy_import_hybrid",
+               lambda: (lambda mem, q, uid, limit, **kw: list(hits)))
+
+    ordinary = _post(client, query="weak only").json()
+    assert ordinary["results"] == []
+    assert ordinary["recall_verdict"] == "not_found"
+    explicit = client.post("/search", json={"query": "weak only", "user_id": "wpc_user",
+                                            "include_weak_candidates": True}).json()
+    assert explicit["recall_verdict"] == "not_found"
+    assert [row["id"] for row in explicit["results"]] == ["weak"]
+    assert explicit["weak_candidate_count"] == 1
+    assert explicit["results"][0]["_recall_weak_candidate"] is True
+
+
+def test_workspace_weak_candidate_search_does_not_seed_search_cache(search_client, monkeypatch):
+    client, _ = search_client
+    import ducky.memory_workspace as ws
+    from ducky import search_cache
+
+    search_cache.clear()
+    monkeypatch.setenv("AIDUMEI_SEARCH_CACHE_TTL_S", "60")
+    monkeypatch.setenv(_VERDICT_THRESHOLD_ENV, "0.5")
+    monkeypatch.delenv("AIDUMEM_RECALL_SCORE_FLOOR", raising=False)
+    monkeypatch.setattr(ws, "ws_lookup", lambda *a, **kw: [
+        {"id": "weak", "memory": "weak workspace candidate", "score": 0.4},
+        {"id": "strong", "memory": "reliable workspace result", "score": 0.8},
+    ])
+
+    explicit = client.post("/search", json={"query": "workspace cache isolation",
+                                             "user_id": "wpc_user",
+                                             "include_weak_candidates": True}).json()
+    assert [row["id"] for row in explicit["results"]] == ["weak", "strong"]
+    assert explicit["weak_candidate_count"] == 1
+    assert search_cache.stats()["entries"] == 0
+
+    ordinary = client.post("/search", json={"query": "workspace cache isolation",
+                                             "user_id": "wpc_user"}).json()
+    assert [row["id"] for row in ordinary["results"]] == ["strong"]
+    assert not ordinary.get("_cache", {}).get("hit", False)
+    assert search_cache.stats()["entries"] == 1
+
+
 def test_telemetry_reset_between_requests(search_client, monkeypatch):
     """腿断残留不许串请求：先打一发 degraded，再换好腿 —— 必须回 found。"""
     client, mp = search_client

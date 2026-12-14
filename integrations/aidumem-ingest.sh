@@ -153,26 +153,55 @@ try:
 except urllib.error.HTTPError as e:
     if e.code in (401, 403):
         _diag("[aidumem-ingest] auth_failed status=%d token=%s "
-              "(本轮对话没有写进记忆库；请跑 --selftest)\n"
+              "write_outcome=unknown (本轮对话没有写进记忆库；请跑 --selftest)\n"
               % (e.code, "present" if tok else "MISSING"))
     else:
-        _diag("[aidumem-ingest] http_error status=%d (本轮对话没有写进记忆库)\n"
+        _diag("[aidumem-ingest] http_error status=%d write_outcome=unknown (本轮对话没有写进记忆库)\n"
               % e.code)
     sys.exit(0)
 except Exception as exc:
-    _diag("[aidumem-ingest] unreachable err=%s (本轮对话没有写进记忆库)\n"
+    _diag("[aidumem-ingest] unreachable err=%s write_outcome=unknown (本轮对话没有写进记忆库)\n"
           % type(exc).__name__)
     sys.exit(0)
 
-# HTTP 200 只表示请求抵达路由；/add 的业务回执还可能是 error，
-# 或 accepted/durable:false（原文已提交、语义写入仍在后台）。
+# HTTP success alone does not establish the write result. Keep the outcome
+# enum aligned with integrations/hook_receipts.py and report gated/partial rows.
 status = receipt.get("status") if isinstance(receipt, dict) else None
-if status == "accepted" or (isinstance(receipt, dict) and receipt.get("durable") is False):
-    _diag("[aidumem-ingest] queued job=%s (本轮请求已接收，语义写入尚未确认)\n"
-          % (receipt.get("job_id") or "unknown"), durable=False)   # 异步接收是常态，不是失败
+action = receipt.get("action") if isinstance(receipt, dict) else None
+reported = receipt.get("write_outcome") if isinstance(receipt, dict) else None
+valid = {"stored", "gated", "partial", "local_only", "deferred", "unknown"}
+if reported is not None:
+    outcome = reported if reported in valid else "unknown"
+elif status == "partial":
+    outcome = "partial"
+elif status == "accepted" or (isinstance(receipt, dict) and receipt.get("durable") is False) \
+        or action in ("async_queued", "coalesce_buffered", "coalesce_flushed"):
+    outcome = "deferred"
 elif status != "ok":
-    _diag("[aidumem-ingest] write_unconfirmed status=%s "
-          "(HTTP 200 但本轮没有写入成功回执；请跑 --selftest)\n" % status)
+    outcome = "unknown"
+elif action == "gated":
+    outcome = "gated"
+elif action == "local_only":
+    outcome = "local_only"
+elif action == "deferred_distillation" or (action == "direct" and receipt.get("distillation")):
+    outcome = "deferred"
+elif action == "direct" or (action is None and receipt.get("durable") is True):
+    outcome = "stored"
+else:
+    outcome = "unknown"
+
+messages = {
+    "gated": "Not stored: write policy declined this turn.",
+    "partial": "Partially stored: some write layers did not complete.",
+    "local_only": "Stored locally only; cloud-backed recall is unavailable for this item.",
+    "deferred": "Accepted for processing; final storage is not yet confirmed.",
+    "unknown": "Write outcome could not be confirmed; do not claim it was stored.",
+}
+if outcome != "stored":
+    line = "[aidumem-ingest] write_outcome=%s %s\n" % (outcome, messages[outcome])
+    _diag(line, durable=outcome != "deferred")
+    if outcome == "deferred":
+        _diag("[aidumem-ingest] queued job=%s\n" % (receipt.get("job_id") or "unknown"), durable=False)
 '
 }
 

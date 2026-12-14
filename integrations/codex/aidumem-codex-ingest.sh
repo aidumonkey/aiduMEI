@@ -51,6 +51,7 @@ _read_env_key() {
 }
 
 _hook_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" 2>/dev/null && pwd) || _hook_dir=""
+export AIDUMEI_RECEIPT_SCRIPT="${BASH_SOURCE[0]}"
 _env_candidates() {
     printf '%s\n' "${AIDUMEM_ENV_FILE:-}" \
                   "${AIDUMEM_HOME:+${AIDUMEM_HOME}/.env}" \
@@ -233,7 +234,7 @@ if [ -f "$_log" ] && [ "$(wc -c <"$_log" 2>/dev/null || echo 0)" -gt 2097152 ]; 
 fi
 AIDUMEI_HOOK_PARSED="$PARSED" AIDUMEI_HOOK_TOKEN="$AIDUMEM_API_TOKEN" \
 AIDUMEI_HOOK_URL="$AIDUMEM_URL" python3 -c '
-import json, os, urllib.request
+import hashlib, json, os, sys, urllib.request
 p = json.loads(os.environ.get("AIDUMEI_HOOK_PARSED", "{}"))
 messages = p.get("messages") or []
 if not messages:
@@ -266,6 +267,14 @@ if tok:
 # connection error or 5xx (both attempts reuse one idempotency key); a 4xx is final.
 # One log line per add that still failed, never per attempt.
 import time, urllib.error
+from pathlib import Path
+sys.path.insert(0, str(Path(os.environ["AIDUMEI_RECEIPT_SCRIPT"]).resolve().parents[1]))
+from hook_receipts import receipt as write_receipt, add_outcome
+sid = p.get("session_id", "")
+request_hash = hashlib.sha256(headers["Idempotency-Key"].encode()).hexdigest()
+def receipt(outcome, **fields):
+    write_receipt("ingest", "add", outcome, sid, request_hash=request_hash,
+                  write_outcome=outcome, **fields)
 try:
     tmo = float(os.environ.get("AIDUMEI_INGEST_TIMEOUT") or 15.0)
 except ValueError:
@@ -275,7 +284,13 @@ err = None
 for attempt in (1, 2):
     req = urllib.request.Request(url + "/add", data=body, headers=headers)
     try:
-        urllib.request.urlopen(req, timeout=tmo)
+        with urllib.request.urlopen(req, timeout=tmo) as response:
+            try:
+                value = json.loads(response.read())
+            except (ValueError, UnicodeError):
+                value = {}
+            outcome = add_outcome(response.status, value)
+            receipt(outcome, http_status=response.status, attempts=attempt)
         err = None
         break
     except urllib.error.HTTPError as exc:
@@ -288,6 +303,7 @@ for attempt in (1, 2):
         time.sleep(1.0)
 if err:
     import sys
+    receipt("unknown", error_type=err, attempts=attempt)
     sys.stderr.write("[aidumem-codex-ingest] add_failed err=%s attempts=%d timeout=%.0fs\n" % (err, attempt, tmo))
 ' >>"$_log" 2>&1 &
 disown 2>/dev/null || true

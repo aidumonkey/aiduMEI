@@ -31,9 +31,37 @@ cd "$TOP"
 GATE_EVIDENCE_BASE="${AIDUMEI_GATE_EVIDENCE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/aidumei/gates}"
 mkdir -p "$GATE_EVIDENCE_BASE"
 GATE_TMP=$(mktemp -d "$GATE_EVIDENCE_BASE/run.XXXXXXXX")
-SCAN_WORDLIST="${AIDUMEI_SCAN_WORDLIST:-$HOME/.config/aidumei/f02_full_scan_words.txt}"
-SCAN_PUBLIC_WORDLIST="${AIDUMEI_SCAN_PUBLIC_WORDLIST:-$HOME/.config/aidumei/f02_public_identifiers.txt}"
-SCAN_REVIEWED_PUBLIC="${AIDUMEI_SCAN_REVIEWED_PUBLIC:-$HOME/.config/aidumei/f02_reviewed_public_lines.txt}"
+POLICY_DIR="${AIDUMEI_POLICY_DIR:-$HOME/.config/aidumei}"
+HISTORY_SCAN_WORDLIST="${AIDUMEI_HISTORY_SCAN_WORDLIST:-$POLICY_DIR/public_history_scan_words.txt}"
+HISTORY_FIXTURE_MANIFEST="${AIDUMEI_PUBLIC_FIXTURE_MANIFEST:-$POLICY_DIR/public_history_preflight.json}"
+POLICY_CHECKER="${AIDUMEI_POLICY_CHECKER:-}"
+if [[ -z "$POLICY_CHECKER" ]]; then
+  for monkey_root in "${MONKEY_HOME:-}" /data/home/monkey "$HOME/monkey"; do
+    [[ -n "$monkey_root" ]] || continue
+    if [[ -x "$monkey_root/bin/check_aidumei_release_policy.sh" ]]; then
+      POLICY_CHECKER="$monkey_root/bin/check_aidumei_release_policy.sh"
+      break
+    fi
+  done
+fi
+PUSH_REMOTE="${AIDUMEI_GATE_REMOTE:-origin}"
+PUSH_URL=$(git remote get-url --push "$PUSH_REMOTE" 2>/dev/null || true)
+case "$PUSH_URL" in
+  *monkey2jack/aiduMEI_dudu.git) DETECTED_SCOPE=private ;;
+  *monkey2jack/aiduMEI.git) DETECTED_SCOPE=public ;;
+  *) DETECTED_SCOPE="" ;;
+esac
+SCOPE_ERROR=""
+if [[ -z "$DETECTED_SCOPE" ]]; then
+  SCOPE_ERROR="push destination is not a recognized aiduMEI repository"
+elif [[ -n "${AIDUMEI_SCAN_SCOPE:-}" && "$AIDUMEI_SCAN_SCOPE" != "$DETECTED_SCOPE" ]]; then
+  SCOPE_ERROR="scan scope does not match the push destination"
+fi
+SCAN_SCOPE="$DETECTED_SCOPE"
+export AIDUMEI_SCAN_SCOPE="$SCAN_SCOPE"
+SCAN_WORDLIST="${AIDUMEI_SCAN_WORDLIST:-$POLICY_DIR/f02_full_scan_words.txt}"
+SCAN_PUBLIC_WORDLIST="${AIDUMEI_SCAN_PUBLIC_WORDLIST:-$POLICY_DIR/f02_public_identifiers_${SCAN_SCOPE}.txt}"
+SCAN_REVIEWED_PUBLIC="${AIDUMEI_SCAN_REVIEWED_PUBLIC:-$POLICY_DIR/f02_reviewed_public_lines_${SCAN_SCOPE}.txt}"
 unset ALL_PROXY all_proxy http_proxy https_proxy HTTP_PROXY HTTPS_PROXY
 # v20.3.2 正式版（用户审计 C）：解释器不许写死 `.venv/`。生产是 `venv/`（无点），
 # 这条闸门在生产从来跑不起来 —— 而 acceptance_check.sh 里早有正确的探测链，
@@ -77,6 +105,16 @@ gate_step() {
   shift
   "$PY" scripts/gate_receipt.py step "$TOP" "$GATE_TMP" --name "$step_name" -- "$@"
 }
+
+[[ -z "$SCOPE_ERROR" ]] || fail "$SCOPE_ERROR"
+[[ -x "$POLICY_CHECKER" ]] || fail "共享策略检查器不可用"
+gate_step release-policy bash "$POLICY_CHECKER" || fail "共享策略、审批回执或 pin 未通过"
+
+if [[ "$SCAN_SCOPE" == "public" ]]; then
+  gate_step public-history "$PY" scripts/public_history_preflight.py --repo "$TOP" \
+    --wordlist "$HISTORY_SCAN_WORDLIST" --fixture-manifest "$HISTORY_FIXTURE_MANIFEST" \
+    || fail "公开仓完整历史预检未通过"
+fi
 
 # v20.4.0（三方审计 P0-3 · 动态审计 🔴-3）：门禁结论必须带解释器口径 ——
 # 「四道关全过」在换一个解释器后就不成立，不写清在哪个环境过的，

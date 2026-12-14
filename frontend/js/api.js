@@ -14,6 +14,7 @@ const API = {
   base: '/api',
   domainCatalog: null,
   defaultDomain: null,
+  domainEpoch: 0,
   domainReady: Promise.resolve(),
   resolveDomainReady: null,
 
@@ -29,9 +30,11 @@ const API = {
   },
 
   setActiveDomain(domainStr) {
+    const previous = this.getActiveDomain();
     try {
       localStorage.setItem('aidumei_active_domain', domainStr);
     } catch (e) {}
+    if (previous !== domainStr) this.domainEpoch += 1;
   },
 
   parseDomain(domainStr) {
@@ -109,6 +112,12 @@ const API = {
     return resBody;
   },
 };
+
+if (typeof window !== 'undefined' && window.addEventListener) {
+  window.addEventListener('storage', function (event) {
+    if (event.key === 'aidumei_active_domain') API.domainEpoch += 1;
+  });
+}
 
 /* Session expired or never established -> back to the login page.
    The server is the single source of truth for auth; the client only reacts. */

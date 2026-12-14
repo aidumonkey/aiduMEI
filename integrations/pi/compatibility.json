@@ -1,0 +1,5 @@
+{
+  "schema": 1,
+  "supported_minor_series": ["1.6", "1.7", "1.10"],
+  "policy": "Only versions represented by an exercised compatibility series are accepted by the deployed-service maintenance gate. Add a series after adapter, CLI and isolated service evidence is recorded."
+}

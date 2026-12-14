@@ -22,7 +22,7 @@ test("package declares a native Pi extension with no runtime dependencies", asyn
   assert.equal(manifest.engines.node, ">=22.19.0");
 });
 
-for (const piVersion of ["1.6.0", "1.7.0"]) test(`install, check and uninstall stay isolated with Pi ${piVersion}`, async () => {
+for (const piVersion of ["1.6.0", "1.7.0", "1.10.0"]) test(`install, check and uninstall stay isolated with Pi ${piVersion}`, async () => {
   const root = path.join(os.tmpdir(), `aidumei-pi-manage-${process.pid}-${Date.now()}`);
   await mkdir(root, { recursive: true });
   const piHome = path.join(root, "pi-home");

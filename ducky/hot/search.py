@@ -216,8 +216,10 @@ def _fresh_rerank_allowed(recall_path: str) -> bool:
             and telemetry.get("applied") is True)
 
 
-def _final_recall_strength(results: list, main: dict, allow_rerank: bool) -> dict:
-    strength = annotate_recall_strength(results, allow_rerank=allow_rerank)
+def _final_recall_strength(results: list, main: dict, allow_rerank: bool,
+                           *, include_weak: bool = False) -> dict:
+    strength = annotate_recall_strength(results, allow_rerank=allow_rerank,
+                                        drop_weak=not include_weak)
     strength["dropped"] += main["dropped"]
     if strength["top_score"] is None:
         strength["top_score"] = main["top_score"]
@@ -237,7 +239,8 @@ def _final_recall_strength(results: list, main: dict, allow_rerank: bool) -> dic
 
 
 def annotate_recall_strength(results: list, floor: float | None = None,
-                             *, allow_rerank: bool = False) -> dict:
+                             *, allow_rerank: bool = False,
+                             drop_weak: bool = True) -> dict:
     """给召回结果打强度标注，返回随响应下发的元信息。
 
     返回 `{"top_score", "floor", "weak", "dropped"}`：
@@ -250,22 +253,24 @@ def annotate_recall_strength(results: list, floor: float | None = None,
     scores = [r.get("score") for r in results if isinstance(r, dict)]
     nums = [float(x) for x in scores if isinstance(x, (int, float))]
     top = max(nums) if nums else None
-    dropped = 0
     from ducky.recall_evidence import rerank_rescues
     rescued = [r for r in results if isinstance(r, dict)
                and rerank_rescues(r, f, enabled=allow_rerank)]
-    if f > 0.0 and results:
-        keep = [r for r in results
-                if not isinstance(r, dict)
-                or not isinstance(r.get("score"), (int, float))
-                or float(r["score"]) >= f or any(r is x for x in rescued)]
-        dropped = len(results) - len(keep)
+    weak_count = sum(1 for row in results if isinstance(row, dict)
+                     and isinstance(row.get("score"), (int, float))
+                     and float(row["score"]) < f
+                     and not any(row is rescued_row for rescued_row in rescued))
+    from ducky.recall_output import apply_recall_output_floor
+    keep, dropped = apply_recall_output_floor(results, f, include_weak=not drop_weak,
+                                              rescued=rescued)
+    if drop_weak:
         results[:] = keep
     info = {
         "top_score": round(top, 4) if top is not None else None,
         "floor": f,
         "weak": bool(top is not None and f > 0.0 and top < f),
-        "dropped": dropped,
+        "dropped": dropped if drop_weak else 0,
+        "weak_candidates": weak_count,
     }
     if rescued:
         # Preserve raw top_score for diagnostics; the verdict uses the accepted
@@ -366,21 +371,30 @@ def _log_search_result(req, results: list, started_at: float) -> None:
 
 
 def _bound_workspace_hits(hits: list, *, before: str, after: str,
-                          limit: int, user_id: str = "", bank_id: str = "") -> dict | None:
+                          limit: int, user_id: str = "", bank_id: str = "",
+                          include_weak: bool = False) -> dict | None:
     """Apply Hybrid's time, score and count bounds to a Workspace candidate set."""
     if not hits:
         return None
     _filter_results_by_time(hits, before, after)
-    strength = annotate_recall_strength(hits)
+    strength = annotate_recall_strength(hits, drop_weak=not include_weak)
     if hits:
         from ducky.recall_output import fold_recall_candidates
         hits[:] = fold_recall_candidates(hits, user_id=user_id, bank_id=bank_id)
         del hits[limit:]
+        if include_weak:
+            for row in hits:
+                if (isinstance(row, dict) and isinstance(row.get("score"), (int, float))
+                        and row["score"] < strength["floor"]):
+                    row["_recall_weak_candidate"] = True
+            strength["weak_candidates"] = sum(
+                1 for row in hits if isinstance(row, dict)
+                and row.get("_recall_weak_candidate") is True)
     return strength
 
 
 def _try_workspace_route(req, uid: str, bank_id: str, effective_limit: int,
-                         _search_t0: float):
+                         _search_t0: float, *, include_weak: bool = False):
     """Workspace 快路——f0.6.3 自 /search 主链拆出，行为逐字不变。
 
     命中且 verdict==found 时返回响应 dict；未命中（含 ImportError、缓存
@@ -412,7 +426,8 @@ def _try_workspace_route(req, uid: str, bank_id: str, effective_limit: int,
     # A rejected cache candidate must fall through to Hybrid.
     ws_strength = _bound_workspace_hits(
         ws_hits, before=req.before, after=req.after,
-        limit=effective_limit, user_id=uid, bank_id=bank_id)
+        limit=effective_limit, user_id=uid, bank_id=bank_id,
+        include_weak=include_weak)
     if not ws_hits:
         return None
     boost_salience_for_results(ws_hits, uid, bank_id)
@@ -449,6 +464,7 @@ def _try_workspace_route(req, uid: str, bank_id: str, effective_limit: int,
         "verdict_basis": ws_basis,
         "engine_mode": __import__("ducky.gear", fromlist=["current_mode"]).current_mode(),
         "recall_confidence": ws_strength["top_score"],
+        **({"weak_candidate_count": ws_strength["weak_candidates"]} if include_weak else {}),
     }
 
 
@@ -465,6 +481,10 @@ def _effective_limit(req):
 
 def _cached_search(req, uid, bank_id, limit, started_at):
     from ducky import search_cache
+    # Weak review candidates are opt-in output. Do not mix that expanded response
+    # with the ordinary cached result for an otherwise identical query.
+    if getattr(req, "include_weak_candidates", False) is True:
+        return None, None
     key = search_cache.make_key(
         user_id=uid, bank_id=bank_id,
         caller=str(getattr(req, "caller_user_id", "") or ""),
@@ -474,6 +494,28 @@ def _cached_search(req, uid, bank_id, limit, started_at):
     if cached is not None:
         _log_search_result(req, cached.get("results") or [], started_at)
     return key, cached
+
+
+def _cache_workspace_response(search_cache, key, user_id, response):
+    if key is not None:
+        search_cache.put(key, user_id, response)
+
+
+def _mark_weak_candidates(results, strength, enabled):
+    if not enabled:
+        return 0
+    count = 0
+    for row in results:
+        if (isinstance(row, dict) and isinstance(row.get("score"), (int, float))
+                and row["score"] < strength["floor"]):
+            row["_recall_weak_candidate"] = True
+            count += 1
+    return count
+
+
+def _include_weak_count(response, enabled, count):
+    if enabled:
+        response["weak_candidate_count"] = count
 
 
 def _engine_mode_fields(telemetry):
@@ -517,6 +559,7 @@ def register_search_routes(app: FastAPI) -> None:
                 "recall_confidence": 0.0,
                 "verdict_basis": "query 为空，未执行召回",
             }
+        include_weak = getattr(req, "include_weak_candidates", False) is True
         try:
             # 注意：/search 是显式搜索 API，不走 relevance gate（gate 用于对话上下文注入）
             # v20 P0-4：每请求重置 rerank 遥测——线程复用时上一请求的残留
@@ -573,9 +616,10 @@ def register_search_routes(app: FastAPI) -> None:
                 # f0.6.3：workspace 快路拆为模块级函数（行为逐字不变）。命中
                 # 且 found 直接返回其响应；未命中返回 None 落 hybrid 主路。
                 from ducky.memory_workspace import ws_feed_from_results  # noqa: F401  (沿用原导入探针语义)
-                _ws_resp = _try_workspace_route(req, uid, bank_id, effective_limit, _search_t0)
+                _ws_resp = _try_workspace_route(req, uid, bank_id, effective_limit, _search_t0,
+                                                include_weak=include_weak)
                 if _ws_resp is not None:
-                    search_cache.put(_cache_key, uid, _ws_resp)
+                    _cache_workspace_response(search_cache, _cache_key, uid, _ws_resp)
                     return _ws_resp
             except ImportError:
                 pass
@@ -626,7 +670,8 @@ def register_search_routes(app: FastAPI) -> None:
             # Reject weak main results before they consume the original-text
             # quota. Only this request's successful rerank may rescue a result.
             _allow_rr = _fresh_rerank_allowed(recall_path)
-            _main_strength = annotate_recall_strength(results, allow_rerank=_allow_rr)
+            _main_strength = annotate_recall_strength(results, allow_rerank=_allow_rr,
+                                                       drop_weak=not include_weak)
             # Workspace, older adapters and degraded bare search share the same
             # output fold. Do this before fusion/precision cuts can spend slots.
             from ducky.write_policy import filter_recall_candidates
@@ -681,7 +726,9 @@ def register_search_routes(app: FastAPI) -> None:
             del results[effective_limit:]
             # v20：召回强度随响应下发。整改前「5 条 0.66」和「5 条 0.42」
             # 在响应里长得一模一样，调用方无从判断这批东西值不值得信。
-            strength = _final_recall_strength(results, _main_strength, _allow_rr)
+            strength = _final_recall_strength(results, _main_strength, _allow_rr,
+                                              include_weak=include_weak)
+            weak_candidate_count = _mark_weak_candidates(results, strength, include_weak)
             try:
                 from ducky.memory_workspace import ws_feed_from_results
                 ws_feed_from_results(uid, results, bank_id=bank_id)
@@ -721,6 +768,7 @@ def register_search_routes(app: FastAPI) -> None:
                 "verdict_basis": verdict_basis,
                 "recall_confidence": strength.get("decision_score", strength["top_score"]),
             }
+            _include_weak_count(resp, include_weak, weak_candidate_count)
             resp.update(_engine_mode_fields(recall_telem))
             # f0.8+ C：rerank 超时 / 预算用完 / 熔断时结果是未重排的，顶层明示一个标记。
             _annotate_rerank_degradation(resp, rerank_telem)
@@ -733,7 +781,7 @@ def register_search_routes(app: FastAPI) -> None:
             # （同一课第三次：挂钩要落在真实缝位上，不是看着像的那个地方。）
             # 失败静默：观测不该拖垮被观测的东西。
             _log_search_result(req, results, _search_t0)
-            if not resp.get("degraded") and verdict != "degraded":
+            if not include_weak and not resp.get("degraded") and verdict != "degraded":
                 search_cache.put(_cache_key, uid, resp)
             return resp
         except HTTPException:

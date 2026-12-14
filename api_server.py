@@ -135,6 +135,8 @@ async def _lifespan(_app: "FastAPI"):
     v20.2.4（外审 F-01）：安全门禁也挪到了这里，且放在 `_start_background()`
     **之前** —— 拒绝启动就该在建表、预热、起线程之前发生。
     """
+    # Initialize credentials at service startup, never as an import-time side effect.
+    _ensure_ui_password()
     _enforce_public_binding_policy()
     # f0.7.5（5 家外审共识）：配了 agent 钥匙却没开强制 / 主 token 未绑定 → 醒目告警。
     try:
@@ -1064,8 +1066,6 @@ def _ensure_ui_password() -> None:
             )
 
 
-_ensure_ui_password()
-
 
 def _register_login(route_app: FastAPI) -> None:
     @route_app.post("/login", include_in_schema=False)
@@ -1074,6 +1074,7 @@ def _register_login(route_app: FastAPI) -> None:
             SESSION_COOKIE_NAME,
             check_ui_password,
             create_session,
+            retire_initial_password,
         )
 
         # 🚪 v20.2.3（外审 M-1）：爆破护栏。**先查后验** —— 超限直接 429，
@@ -1119,6 +1120,9 @@ def _register_login(route_app: FastAPI) -> None:
                 {"success": False, "message": "访问密码错误 / Wrong password"},
                 status_code=401,
             )
+
+        # Once a password has authenticated successfully, no plaintext bootstrap copy is needed.
+        retire_initial_password()
 
         # 🔴P0-1：签发服务端会话，浏览器后续请求靠它自证身份。
         # HttpOnly 阻断 JS 读取（防 XSS 窃取）；SameSite=Lax 防基础 CSRF。

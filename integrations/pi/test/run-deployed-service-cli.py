@@ -28,6 +28,27 @@ PROBES = [FACT, "E2E_STORE: exercise the memory tools.", "CLI_STORE_DONE",
           f"E2E_RECALL: What do you remember about {FACT}?", "CLI_RECALL_DONE"]
 
 
+PI_COMPATIBILITY = ROOT / "integrations" / "pi" / "compatibility.json"
+
+
+def require_supported_pi(pi_bin: str) -> str:
+    """Check the real Pi binary against the committed compatibility matrix."""
+    result = subprocess.run([pi_bin, "--version"], capture_output=True, text=True,
+                            timeout=8, check=False)
+    if result.returncode != 0:
+        raise RuntimeError("Pi --version exited unsuccessfully")
+    output = f"{result.stdout or ''}\n{result.stderr or ''}".strip()
+    match = re.search(r"(?<!\d)(\d+)\.(\d+)\.(\d+)(?:[-+][0-9A-Za-z.-]+)?(?!\d)", output)
+    if not match:
+        raise RuntimeError("Pi --version did not return a semantic version")
+    version = match.group(0)
+    matrix = json.loads(PI_COMPATIBILITY.read_text(encoding="utf-8"))
+    supported = {str(value) for value in matrix.get("supported_minor_series", [])}
+    if f"{match.group(1)}.{match.group(2)}" not in supported:
+        raise RuntimeError(f"Pi {version} is outside the supported compatibility matrix")
+    return version
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *_args, **_kwargs):
         return None
@@ -117,6 +138,12 @@ def main() -> int:
     owned = False
     result = 1
     try:
+        # Reject unsupported binaries before contacting the target API.
+        pi_version = require_supported_pi(pi_bin)
+        report["piVersion"] = pi_version
+        report["piSupportedSeries"] = json.loads(PI_COMPATIBILITY.read_text(encoding="utf-8"))[
+            "supported_minor_series"
+        ]
         health_code, health = request("GET", "/health")
         if health_code != 200 or health.get("health_status") != "ok":
             raise RuntimeError("deployed API health is not ok")
@@ -168,8 +195,8 @@ def main() -> int:
                 report["cli"] = json.loads(evidence.read_text())
             if tested.returncode or not report.get("cli", {}).get("completed"):
                 raise RuntimeError("deployed real Pi CLI gate failed; see recorded CLI evidence")
-            if not report["cli"].get("piVersion", "").startswith("1.7."):
-                raise RuntimeError("this maintenance gate requires actual Pi 1.7.x")
+            if report["cli"].get("piVersion") != pi_version:
+                raise RuntimeError("Pi version changed between preflight and CLI acceptance")
         report["completed"] = True
         result = 0
     except Exception as error:

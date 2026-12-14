@@ -37,7 +37,7 @@ _REPO = pathlib.Path(__file__).resolve().parent.parent
 _FRONTEND_FILES = ("frontend/js/panels.js", "frontend/js/main.js", "frontend/js/api.js")
 
 _SAFE_CALL_PREFIXES = (
-    "esc(", "fmtInt(", "fmtCompact(", "fmtWhen(", "String(", "Number(",
+    "esc(", "fmtInt(", "fmtCompact(", "fmtWhen(", "fmtNumeric(", "fmtFixed(", "String(", "Number(",
     "secHead(", "layerRow(", "failure(", "loading(", "barChart(",
     "renderModelConfig(", "renderReasoning(", "renderParams(",
 )

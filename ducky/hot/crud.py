@@ -1,10 +1,11 @@
 """ducky.hot.crud — recent/stats/delete/update/usage/reload/inject"""
 from __future__ import annotations
 
+import hashlib
 import logging
 import sqlite3
 
-from ducky.mutation_journal import MutationUncertain
+from ducky.mutation_journal import MutationUncertain, scope_lock
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
@@ -25,6 +26,7 @@ from ducky.bank_contract import (
     vector_item_in_bank,
     vector_scope_filters,
 )
+from ducky.scope_sql import scope_clause
 from ducky.mem0_runtime import (
     _normalize_user_id,
     get_llm_usage,
@@ -106,6 +108,75 @@ def _update_verbatim_handle(memory_id: str, user_id: str, bank_id: str, content:
         raise HTTPException(404 if status == "not_found" else 500, f"verbatim update failed: {status}")
     failed = replace_stale_copies(user_id, bank_id, "", content, new_is_verbatim=True)
     return {"status": "partial" if failed else "ok", "facts_sync": "not_a_fact", "failed_layers": failed}
+
+
+def _memory_revision(content: str) -> str:
+    return hashlib.sha256(content.encode("utf-8")).hexdigest()
+
+
+def _verbatim_memory_item(memory_id: str, user_id: str, bank_id: str) -> dict:
+    """Return one exact original-text row after tenant and bank filtering."""
+    raw = str(memory_id or "").split(":", 1)[1].strip()
+    if not raw.isdigit():
+        raise HTTPException(404, "memory not found")
+    from ducky.verbatim_vault import ensure_verbatim_schema
+    from ducky.utils import get_facts_conn
+    ensure_verbatim_schema()
+    conn = get_facts_conn()
+    try:
+        scope_sql, scope_params = scope_clause(make_scope(user_id, bank_id))
+        query = "SELECT id, content FROM verbatim_turns WHERE id=?" + scope_sql
+        row = conn.execute(query, (int(raw), *scope_params)).fetchone()
+        if not row:
+            raise HTTPException(404, "memory not found")
+        return {"id": f"verbatim:{row['id']}", "memory": row["content"]}
+    finally:
+        conn.close()
+
+
+def _register_memory_route(app: FastAPI, verify_vector_ownership) -> None:
+    @app.get("/memory")
+    def memory(memory_id: str, user_id: str = DEFAULT_USER_ID,
+                bank_id: str = DEFAULT_BANK_ID, caller_user_id: str = ""):
+        """Return exact editable text and a content revision for the console."""
+        if not memory_id or len(memory_id) > 256:
+            raise HTTPException(400, "memory_id is required")
+        scope = make_scope(user_id, bank_id)
+        uid = _normalize_user_id(scope.user_id) if scope.user_id else DEFAULT_USER_ID
+        from ducky.scope_auth import require_scope_access
+        require_scope_access(uid, caller_user_id, bank_id=scope.bank_id, action="read")
+        if memory_id.strip().lower().startswith("verbatim:"):
+            item = _verbatim_memory_item(memory_id, uid, scope.bank_id)
+        else:
+            item = verify_vector_ownership(get_memory(), memory_id, uid, scope.bank_id)
+        content = item.get("memory")
+        if not isinstance(content, str):
+            content = item.get("data")
+        if not isinstance(content, str):
+            raise HTTPException(503, "memory content is unavailable")
+        return {"status": "ok", "memory_id": memory_id,
+                "content": content, "revision": _memory_revision(content)}
+
+
+def _update_content(req: UpdateRequest) -> str:
+    if not req.memory_id or not req.memory_id.strip():
+        raise HTTPException(400, "memory_id 不能为空")
+    content = req.content
+    if not content:
+        extra = getattr(req, "model_extra", None) or {}
+        content = extra.get("data", "")
+    return content
+
+
+def _check_expected_revision(expected: str | None, content: str) -> str:
+    current = _memory_revision(content)
+    if expected is not None and expected != current:
+        raise HTTPException(409, {
+            "code": "stale_revision",
+            "message": "记忆已在其他位置更新。请重新读取后再编辑。",
+            "current_revision": current,
+        })
+    return current
 
 
 def _validate_evidence_ids(conn, evidence_ids, owner: str, bank_id: str, verify_ownership) -> list:
@@ -568,7 +639,7 @@ def register_crud_routes(app: FastAPI) -> None:
             logger.error(f"opinions/aggregate 失败: {e}")
             raise HTTPException(500, api_error_detail(e))
 
-    def _verify_vector_ownership(mem, memory_id: str, user_id: str, bank_id: str) -> None:
+    def _verify_vector_ownership(mem, memory_id: str, user_id: str, bank_id: str) -> dict:
         """v20.4.0（三方审计 P1-3 · Codex P1-02 实锤）：改向量之前先证明归属。
 
         原实现先 mem.update(memory_id, …, metadata={"bank_id": 目标域}) 再同步
@@ -603,17 +674,13 @@ def register_crud_routes(app: FastAPI) -> None:
             raise HTTPException(404, f"memory not found: {memory_id}")
         return item
 
-    @app.post("/update")
-    def update(req: UpdateRequest):
+    _register_memory_route(app, _verify_vector_ownership)
+
+    def _update_locked(req: UpdateRequest):
         # 🔴P0-4: 传递并严格校验 user_id 归属，并同步更新 FTS5、facts 与 memory_types
-        if not req.memory_id or not req.memory_id.strip():
-            raise HTTPException(400, "memory_id 不能为空")
         try:
             mem = get_memory()
-            content = req.content
-            if not content:
-                extra = getattr(req, "model_extra", None) or {}
-                content = extra.get("data", "")
+            content = _update_content(req)
 
             scope = make_scope(req.user_id, req.bank_id)
             user_id = _normalize_user_id(scope.user_id) if scope.user_id else DEFAULT_USER_ID
@@ -624,10 +691,13 @@ def register_crud_routes(app: FastAPI) -> None:
             # 整段才 422），打掉了什么写进回执与向量 metadata，调用方看得见。打码在一切落库之前做。
             content, _redacted = _sanitize_update(content)
             if req.memory_id.strip().lower().startswith("verbatim:"):
+                _current = _verbatim_memory_item(req.memory_id, user_id, scope.bank_id)
+                _check_expected_revision(req.expected_revision, _current["memory"])
                 _vresp = _update_verbatim_handle(req.memory_id, user_id, scope.bank_id, content)
                 return {**_vresp, **_redaction_fields(_redacted)}
             # v20.4.0（P1-3）：归属先验，未验证不许动向量。
             _old = _verify_vector_ownership(mem, req.memory_id, user_id, scope.bank_id)
+            _check_expected_revision(req.expected_revision, str(_old.get("memory") or _old.get("data") or ""))
             _gated_resp = _gate_update(content, req.memory_id, user_id, scope.bank_id)   # 归属验过再拦
             if _gated_resp:
                 return _gated_resp
@@ -760,6 +830,12 @@ def register_crud_routes(app: FastAPI) -> None:
             feature_failed("index_memory", e)
             logger.error(f"update 失败: {e}")
             raise HTTPException(500, api_error_detail(e))
+
+    @app.post("/update")
+    def update(req: UpdateRequest):
+        scope = make_scope(req.user_id, req.bank_id)
+        with scope_lock(scope.user_id, scope.bank_id):
+            return _update_locked(req)
 
     @app.get("/usage")
     def usage(start: str = None, end: str = None):

@@ -81,26 +81,26 @@ def test_no_shell_script_passes_exclude_to_cp():
     )
 
 
-def test_pre_upgrade_code_backup_keeps_its_exclusions():
+def test_pre_upgrade_code_backup_archives_one_exact_commit():
     """② 换掉 cp 之后，排除项不许在搬家过程中掉队。"""
     with open(_PRE_UPGRADE, encoding="utf-8") as fh:
         text = fh.read()
 
-    # 定位代码仓备份那一段（从注释锚点到该步骤的 bad 分支结束）
-    start = text.find("代码仓轻量备份")
+    # Locate the code backup block from its commit capture through step 2.
+    start = text.find("CODE_BACKUP_COMMIT=")
     assert start != -1, "找不到代码仓备份段落，锚点变了就得同步改这个测试"
     end = text.find("步骤 2/5", start)
     assert end != -1, "找不到步骤 2 的分界，段落切分口径失效"
     block = text[start:end]
 
-    assert "tar -cf" in block, "代码仓备份应当用 tar（cp 不支持排除）"
-    for pattern in ("--exclude='venv'", "--exclude='__pycache__'", "--exclude='*.bak-*'"):
-        assert pattern in block, f"备份排除项缺了 {pattern}，包会胖回去"
+    assert "git -C \"${REPO_ROOT}\" archive --format=tar" in block
+    assert "CODE_BACKUP_COMMIT" in block
+    assert "SOURCE_COMMIT" in block
     assert not _CP_EXCLUDE.search(block), "这一段又回到 cp --exclude 了"
 
 
 def test_tar_on_this_platform_really_honors_exclude(tmp_path):
-    """③ 能力探针：②依赖的 tar --exclude 在本平台真的生效，不是纸面选项。"""
+    """Historical tar capability probe, kept for archive tooling diagnostics."""
     src = tmp_path / "repo"
     (src / "venv" / "lib").mkdir(parents=True)
     (src / "venv" / "lib" / "huge.so").write_bytes(b"\0" * 1024)

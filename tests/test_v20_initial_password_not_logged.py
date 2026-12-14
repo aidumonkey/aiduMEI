@@ -237,3 +237,47 @@ def test_plaintext_file_is_created_with_0600_from_the_start(tmp_path, monkeypatc
     assert stat.S_IMODE(target.stat().st_mode) == 0o600, (
         "最松 umask 下最终权限不是 0600 —— 补的那一刀 chmod 也没兜住"
     )
+
+
+def test_import_is_free_of_password_file_side_effects_and_retirement_is_safe(tmp_path, monkeypatch):
+    target = tmp_path / ".ui_initial_password"
+    monkeypatch.setattr(auth_mod, "initial_password_path", lambda: str(target))
+    assert auth_mod.write_initial_password("synthetic-bootstrap")
+    assert auth_mod.retire_initial_password() is True
+    assert not target.exists()
+    assert auth_mod.retire_initial_password() is True
+
+    tree = ast.parse((_ROOT / "api_server.py").read_text(encoding="utf-8"))
+    top_level_calls = [node for node in tree.body if isinstance(node, ast.Expr)
+                       and isinstance(node.value, ast.Call)
+                       and isinstance(node.value.func, ast.Name)
+                       and node.value.func.id == "_ensure_ui_password"]
+    assert not top_level_calls, "module import must not initialize or write UI credentials"
+    lifespan = next(node for node in tree.body if isinstance(node, ast.AsyncFunctionDef)
+                    and node.name == "_lifespan")
+    assert any(isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+               and node.func.id == "_ensure_ui_password" for node in ast.walk(lifespan))
+
+
+def test_successful_ui_login_and_password_rotation_retire_bootstrap_copy():
+    server = ast.parse((_ROOT / "api_server.py").read_text(encoding="utf-8"))
+    login = next(node for node in ast.walk(server) if isinstance(node, ast.AsyncFunctionDef)
+                 and node.name == "ui_login")
+    calls = [node for node in ast.walk(login) if isinstance(node, ast.Call)]
+    check_line = next(call.lineno for call in calls
+                      if any(isinstance(child, ast.Name) and child.id == "check_ui_password"
+                             for child in ast.walk(call)))
+    retire_line = next(call.lineno for call in calls
+                       if isinstance(call.func, ast.Name) and call.func.id == "retire_initial_password")
+    assert retire_line > check_line
+
+    routes = ast.parse((_ROOT / "ducky" / "routes_config.py").read_text(encoding="utf-8"))
+    rotation = next(node for node in ast.walk(routes) if isinstance(node, ast.FunctionDef)
+                    and node.name == "change_password")
+    rotation_calls = [node for node in ast.walk(rotation) if isinstance(node, ast.Call)]
+    write_line = next(call.lineno for call in rotation_calls
+                      if any(isinstance(child, ast.Name) and child.id == "write_password_hash"
+                             for child in ast.walk(call)))
+    retire_line = next(call.lineno for call in rotation_calls
+                       if isinstance(call.func, ast.Name) and call.func.id == "retire_initial_password")
+    assert retire_line > write_line

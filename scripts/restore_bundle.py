@@ -38,6 +38,21 @@ JOURNAL_IDENTITY = 'mutation_journal.identity.json'
 POLICY = 'isolated-bundle-v1'
 MAX_METADATA = 8 * 1024 * 1024
 _API_LOCK_MODULE = None
+_SECRET_BASENAMES = frozenset({
+    ".env", ".ui_initial_password", ".ui_password_hash", "agent_keys.json",
+})
+_SECRET_KEY_DIRECTORIES = frozenset({
+    "keys", "agent-keys", "agent_keys", "aidumei-keys", ".aidumei-keys",
+})
+
+
+def _sensitive_member(name):
+    """Identify credentials that must never enter a newly-created data bundle."""
+    parts = PurePosixPath(name).parts
+    if any(part.casefold() in _SECRET_KEY_DIRECTORIES for part in parts):
+        return True
+    leaf = parts[-1].casefold()
+    return leaf in _SECRET_BASENAMES or leaf.endswith(".key")
 
 
 class BundleError(ValueError):
@@ -338,7 +353,9 @@ def _payload(root, inventory):
     sqlite_names = {n for n, kind in inventory.items() if kind == 'file' and n not in RESERVED and _sqlite(root, n)}
     omitted = {}
     for name, kind in inventory.items():
-        if name in RESERVED:
+        if _sensitive_member(name):
+            omitted[name] = 'credential_or_secret_excluded'
+        elif name in RESERVED:
             omitted[name] = 'runtime_or_previous_bundle_metadata'
         elif kind == 'file':
             base, separator, suffix = name.rpartition('-')

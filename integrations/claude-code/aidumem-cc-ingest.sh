@@ -355,7 +355,7 @@ sid = p.get("session_id", "")
 request_hash = hashlib.sha256(headers["Idempotency-Key"].encode()).hexdigest()
 from pathlib import Path
 sys.path.insert(0, str(Path(os.environ["AIDUMEI_RECEIPT_SCRIPT"]).resolve().parents[1]))
-from hook_receipts import receipt as write_receipt, add_result
+from hook_receipts import receipt as write_receipt, add_result, add_outcome
 def receipt(result, **fields):
     write_receipt("ingest", "add", result, sid, request_hash=request_hash, **fields)
 
@@ -375,7 +375,8 @@ for attempt in (1, 2):
             except (ValueError, UnicodeError):
                 value = {}
             result = add_result(response.status, value)
-            receipt(result, http_status=response.status, attempts=attempt)
+            receipt(result, http_status=response.status, attempts=attempt,
+                    write_outcome=add_outcome(response.status, value))
         err = None
         break
     except urllib.error.HTTPError as exc:
@@ -388,7 +389,7 @@ for attempt in (1, 2):
         time.sleep(1.0)
 if err:
     import sys
-    receipt("add_failed", error_type=err, attempts=attempt)
+    receipt("add_failed", error_type=err, attempts=attempt, write_outcome="unknown")
     sys.stderr.write("[aidumem-cc-ingest] add_failed err=%s attempts=%d timeout=%.0fs\n" % (err, attempt, tmo))
 '
 exit 0

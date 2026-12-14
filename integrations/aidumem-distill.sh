@@ -149,7 +149,7 @@ if tok:
 
 from pathlib import Path
 sys.path.insert(0, str(Path(os.environ["AIDUMEI_RECEIPT_SCRIPT"]).resolve().parents[0]))
-from hook_receipts import receipt as write_receipt, add_result
+from hook_receipts import receipt as write_receipt, add_result, add_outcome
 def receipt(phase, result, **fields):
     write_receipt("distill", phase, result, sid, foreground=bool(os.environ.get("AIDUMEI_DISTILL_FOREGROUND")), run_id=os.environ["AIDUMEI_DISTILL_RUN_ID"], **fields)
 
@@ -215,13 +215,15 @@ try:
                    "metadata": {**(out.get("metadata") or {}),
                                 "session_id": "distill:" + sid}})
 except urllib.error.HTTPError as exc:
-    receipt("add", "pending_or_conflict" if exc.code == 409 else "write_failed", http_status=exc.code)
+    receipt("add", "pending_or_conflict" if exc.code == 409 else "write_failed",
+            http_status=exc.code, write_outcome="unknown")
     sys.exit(0)
 except Exception as exc:
-    receipt("add", "write_failed", error_type=type(exc).__name__)
+    receipt("add", "write_failed", error_type=type(exc).__name__, write_outcome="unknown")
     sys.exit(0)
 
-receipt("add", add_result(last_http_status, stored))
+receipt("add", add_result(last_http_status, stored),
+        write_outcome=add_outcome(last_http_status, stored))
 
 '
 }
