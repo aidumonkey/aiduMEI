@@ -133,12 +133,13 @@ for (const memoryMode of ["fixture", "real-service"]) test(`real Pi CLI memory l
         let result;
         if (url.pathname === "/api/core-memory") result = { blocks: {} };
         else if (url.pathname === "/search") {
-          result = { results: body.query === missing ? [] : memories.filter(memory =>
-            !body.session_id || memory.origin !== body.session_id).map(memory => ({ id: memory.id, memory: memory.text })) };
+          const rows = body.query === missing ? [] : memories.filter(memory =>
+            !body.session_id || memory.origin !== body.session_id).map(memory => ({ id: memory.id, memory: memory.text }));
+          result = { status: "ok", recall_verdict: rows.length ? "found" : "not_found", results: rows };
         } else if (url.pathname === "/add") {
           if (body.metadata?.source === "pi-tool") memories.push({ id: "fixture-memory", text: body.messages[0].content,
             origin: body.metadata._origin_session_id });
-          result = { status: "ok" };
+          result = { status: "ok", write_outcome: "stored" };
         } else if (url.pathname === "/session/distill") result = { status: "skipped", reason: "too_short" };
         else throw new Error(`unexpected fixture endpoint ${url.pathname}`);
         if (url.pathname === "/search" && body.query === missing) record.negativeResponse = result;
@@ -214,7 +215,7 @@ for (const memoryMode of ["fixture", "real-service"]) test(`real Pi CLI memory l
     assert.equal(negatives.length, 2);
     for (const negative of negatives) {
       assert.deepEqual(negative.negativeResponse?.results, [], "both negative queries must return zero rows");
-      if (realService) assert.equal(negative.negativeResponse?.recall_verdict, "not_found");
+      assert.equal(negative.negativeResponse?.recall_verdict, "not_found");
     }
     t.diagnostic("same-origin rows: 0; both negative queries: 0 rows" + (realService ? ", verdict not_found" : ""));
     const replayed = modelRequests.flatMap(request => request.messages.filter(message => message.role === "tool"));

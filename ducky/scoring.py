@@ -874,7 +874,7 @@ def _redundancy(item: dict, chosen: List[dict]) -> float:
 
 
 def mmr_select(scored: List[dict], limit: int,
-               *, protect_ignited: bool = False) -> List[dict]:
+               *, protect_ignited: bool = False, symmetric_overlap: bool = False) -> List[dict]:
     """v21.2 M4：MMR 多样性选择 —— mmr = λ·relevance − (1−λ)·redundancy。
 
     借鉴 Memmy 的 mmrLambda 0.7 语义（思路级借鉴，本函数为独立实现）。
@@ -919,7 +919,9 @@ def mmr_select(scored: List[dict], limit: int,
             if it.get("_ignited") and len(chosen) < _ig_cap:
                 chosen.append(it)
                 pool.remove(it)
-    # Token coverage is asymmetric, so preserve its exact substring semantics.
+    # Session recall mixes short facts with long turns. Jaccard avoids treating
+    # a shared topic as stronger redundancy just because the next fact is short.
+    # Other callers retain the original asymmetric substring coverage.
     # Cache each candidate once and update its maximum redundancy only against
     # the newly selected row. Re-scanning the whole chosen prefix at every
     # iteration made a 300-candidate, 100-result request need >1M tokenisations.
@@ -936,7 +938,12 @@ def mmr_select(scored: List[dict], limit: int,
             key = id(candidate)
             toks = tokens[key]
             if toks:
-                overlap = round(sum(tok in other for tok in toks) / len(toks), 4)
+                if symmetric_overlap:
+                    selected_tokens = tokens[id(selected)]
+                    shared = len(toks & selected_tokens)
+                    overlap = round(shared / (len(toks) + len(selected_tokens) - shared), 4)
+                else:
+                    overlap = round(sum(tok in other for tok in toks) / len(toks), 4)
                 redundancy[key] = max(redundancy[key], overlap)
 
     for selected in chosen:
@@ -1284,7 +1291,8 @@ def score_and_rank_candidates(
     # v21.2 M4：最终截断走 MMR 多样性选择（开关关时逐条等价于 scored[:limit]）。
     # protect_ignited=True：本函数看到的是 IGNITION_BOOST **之前**的分，
     # 无权替点火条做淘汰裁决（与 _apply_score_floor 同一条推理）。
-    final = mmr_select(scored, limit, protect_ignited=True)
+    final = mmr_select(scored, limit, protect_ignited=True,
+                       symmetric_overlap=bool(session_id))
 
     _report_v212_telemetry(final, _echo_dropped, _err_sigs, _credit_w)
 

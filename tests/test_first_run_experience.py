@@ -263,7 +263,8 @@ def test_unauthenticated_health_uses_strict_allowlist(monkeypatch):
     # `.probes.runtime_paths.data_dir_writable` 对未带凭据的 agent 仍可读，其余探针以
     # _redacted 说明代替。顶层键集与嵌套内容都要钉死，侦察面不许悄悄变宽。
     # f0.8：degraded 组件名与 warming_up 也收进完整视图（外审 F-13：侦察面只减不增）。
-    assert set(body) == {"status", "version", "health_status", "probes"}
+    assert set(body) == {"status", "version", "health_status", "auth_gate_disabled", "probes"}
+    assert body["auth_gate_disabled"] is False
     assert set(body["probes"]) == {"_redacted", "runtime_paths"}
     assert set(body["probes"]["runtime_paths"]) == {"data_dir_writable", "_redacted"}
     assert isinstance(body["probes"]["runtime_paths"]["data_dir_writable"], bool)

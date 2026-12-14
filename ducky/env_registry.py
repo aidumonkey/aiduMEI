@@ -64,6 +64,9 @@ KNOWN_ENV_VARS: frozenset[str] = frozenset((
     "AIDUMEI_GATE_BRANCH",  # scripts/push_gate.sh: delivery branch; default main.
     "AIDUMEI_GATE_REMOTE",  # scripts/push_gate.sh: delivery remote; default origin.
     "AIDUMEI_GATE_EVIDENCE_DIR",
+    "AIDUMEI_POLICY_DIR",
+    "AIDUMEI_POLICY_MANIFEST",
+    "AIDUMEI_SCAN_SCOPE",
     # Private maintenance gate inputs. These are consumed only by upgrade/acceptance scripts,
     # not by the long-running API configuration.
     "AIDUMEI_OPS_DIR",
@@ -155,6 +158,7 @@ KNOWN_ENV_VARS: frozenset[str] = frozenset((
     "AIDUMEM_API_BASE",
     "AIDUMEM_API_PORT",
     "AIDUMEM_API_TOKEN",
+    "AIDUMEM_AUTH",
     "AIDUMEM_BACKUP_ROOT",
     "AIDUMEM_CONFIG_FILE",
     "AIDUMEM_CONFIG_READONLY",
@@ -362,6 +366,7 @@ FROZEN_LEGACY_AIDUMEM: frozenset[str] = frozenset((
     "AIDUMEM_API_BASE",
     "AIDUMEM_API_PORT",
     "AIDUMEM_API_TOKEN",
+    "AIDUMEM_AUTH",  # Approved F-01 migration switch paired with AIDUMEM_API_TOKEN.
     "AIDUMEM_BACKUP_ROOT",
     "AIDUMEM_CONFIG_FILE",
     "AIDUMEM_CONFIG_READONLY",

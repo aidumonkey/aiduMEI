@@ -32,23 +32,26 @@ GATE_EVIDENCE_BASE="${AIDUMEI_GATE_EVIDENCE_DIR:-${XDG_STATE_HOME:-$HOME/.local/
 mkdir -p "$GATE_EVIDENCE_BASE"
 GATE_TMP=$(mktemp -d "$GATE_EVIDENCE_BASE/run.XXXXXXXX")
 POLICY_DIR="${AIDUMEI_POLICY_DIR:-$HOME/.config/aidumei}"
-HISTORY_SCAN_WORDLIST="${AIDUMEI_HISTORY_SCAN_WORDLIST:-$POLICY_DIR/public_history_scan_words.txt}"
-HISTORY_FIXTURE_MANIFEST="${AIDUMEI_PUBLIC_FIXTURE_MANIFEST:-$POLICY_DIR/public_history_preflight.json}"
-POLICY_CHECKER="${AIDUMEI_POLICY_CHECKER:-}"
-if [[ -z "$POLICY_CHECKER" ]]; then
-  for monkey_root in "${MONKEY_HOME:-}" /data/home/monkey "$HOME/monkey"; do
-    [[ -n "$monkey_root" ]] || continue
-    if [[ -x "$monkey_root/bin/check_aidumei_release_policy.sh" ]]; then
-      POLICY_CHECKER="$monkey_root/bin/check_aidumei_release_policy.sh"
-      break
-    fi
-  done
-fi
+export AIDUMEI_POLICY_DIR="$POLICY_DIR"
+export AIDUMEI_POLICY_MANIFEST="$POLICY_DIR/release-policy-manifest.json"
+HISTORY_SCAN_WORDLIST="$POLICY_DIR/public_history_scan_words.txt"
+HISTORY_FIXTURE_MANIFEST="$POLICY_DIR/public_history_preflight.json"
+POLICY_CHECKER=""
+for monkey_root in "${MONKEY_HOME:-}" /data/home/monkey "$HOME/monkey"; do
+  [[ -n "$monkey_root" ]] || continue
+  if [[ -x "$monkey_root/bin/check_aidumei_release_policy.sh" ]]; then
+    POLICY_CHECKER="$monkey_root/bin/check_aidumei_release_policy.sh"
+    break
+  fi
+done
 PUSH_REMOTE="${AIDUMEI_GATE_REMOTE:-origin}"
-PUSH_URL=$(git remote get-url --push "$PUSH_REMOTE" 2>/dev/null || true)
+PUSH_URL=$(with_live_git_config git remote get-url --push -- "$PUSH_REMOTE") || {
+  echo "Cannot verify the push destination" >&2
+  exit 1
+}
 case "$PUSH_URL" in
-  *monkey2jack/aiduMEI_dudu.git) DETECTED_SCOPE=private ;;
-  *monkey2jack/aiduMEI.git) DETECTED_SCOPE=public ;;
+  */monkey2jack/aiduMEI_dudu.git|*:monkey2jack/aiduMEI_dudu.git) DETECTED_SCOPE=private ;;
+  */monkey2jack/aiduMEI.git|*:monkey2jack/aiduMEI.git) DETECTED_SCOPE=public ;;
   *) DETECTED_SCOPE="" ;;
 esac
 SCOPE_ERROR=""
@@ -59,9 +62,10 @@ elif [[ -n "${AIDUMEI_SCAN_SCOPE:-}" && "$AIDUMEI_SCAN_SCOPE" != "$DETECTED_SCOP
 fi
 SCAN_SCOPE="$DETECTED_SCOPE"
 export AIDUMEI_SCAN_SCOPE="$SCAN_SCOPE"
-SCAN_WORDLIST="${AIDUMEI_SCAN_WORDLIST:-$POLICY_DIR/f02_full_scan_words.txt}"
-SCAN_PUBLIC_WORDLIST="${AIDUMEI_SCAN_PUBLIC_WORDLIST:-$POLICY_DIR/f02_public_identifiers_${SCAN_SCOPE}.txt}"
-SCAN_REVIEWED_PUBLIC="${AIDUMEI_SCAN_REVIEWED_PUBLIC:-$POLICY_DIR/f02_reviewed_public_lines_${SCAN_SCOPE}.txt}"
+# The scanner must consume the same files the policy checker verified.
+SCAN_WORDLIST="$POLICY_DIR/f02_full_scan_words.txt"
+SCAN_PUBLIC_WORDLIST="$POLICY_DIR/f02_public_identifiers_${SCAN_SCOPE}.txt"
+SCAN_REVIEWED_PUBLIC="$POLICY_DIR/f02_reviewed_public_lines_${SCAN_SCOPE}.txt"
 unset ALL_PROXY all_proxy http_proxy https_proxy HTTP_PROXY HTTPS_PROXY
 # v20.3.2 正式版（用户审计 C）：解释器不许写死 `.venv/`。生产是 `venv/`（无点），
 # 这条闸门在生产从来跑不起来 —— 而 acceptance_check.sh 里早有正确的探测链，
@@ -98,7 +102,7 @@ trap finish_gate EXIT
 "$PY" scripts/gate_receipt.py begin "$TOP" "$GATE_TMP"
 # Verify the actual destination before expensive tests; no SHA/HEAD override.
 DELIVERY_SHA=$(with_live_git_config "$PY" scripts/delivery_scope.py \
-  --remote "${AIDUMEI_GATE_REMOTE:-origin}" --branch "${AIDUMEI_GATE_BRANCH:-main}" \
+  --remote "$PUSH_REMOTE" --scope "$SCAN_SCOPE" --branch "${AIDUMEI_GATE_BRANCH:-main}" \
   --receipt "$GATE_TMP/delivery-scope.json") || fail "Delivery range is unverifiable"
 gate_step() {
   step_name=$1
@@ -111,9 +115,16 @@ gate_step() {
 gate_step release-policy bash "$POLICY_CHECKER" || fail "共享策略、审批回执或 pin 未通过"
 
 if [[ "$SCAN_SCOPE" == "public" ]]; then
+  ledger_rel=access/aiduMEI-release-policy-v5/reviewed-pull-refs.json
+  ledger="$monkey_root/$ledger_rel"
+  [[ -f "$ledger" && ! -L "$ledger" ]] || fail "Missing shared PR review ledger"
+  [[ "$(git -C "$monkey_root" rev-parse --verify "HEAD:$ledger_rel")" == "$(git hash-object "$ledger")" ]] \
+    || fail "Shared PR review ledger differs from the indexed policy"
   gate_step public-history "$PY" scripts/public_history_preflight.py --repo "$TOP" \
     --wordlist "$HISTORY_SCAN_WORDLIST" --fixture-manifest "$HISTORY_FIXTURE_MANIFEST" \
+    --reviewed-pull-refs "$ledger" \
     || fail "公开仓完整历史预检未通过"
+  echo "  Public history audit complete. See public-history.log for the separate PR record."
 fi
 
 # v20.4.0（三方审计 P0-3 · 动态审计 🔴-3）：门禁结论必须带解释器口径 ——

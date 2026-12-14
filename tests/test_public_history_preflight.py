@@ -162,6 +162,36 @@ def test_unknown_baseline_and_nonpublic_author_fail(history):
     codes = {i["code"] for i in receipt["issues"]}
     assert {"unreviewed_public_baseline", "nonpublic_identity"} <= codes
 
+    # A known read-only PR may be accounted for separately, never a branch or tag.
+    tip = git("rev-parse", "HEAD").decode().strip()
+    ref = "refs/pull/7/head"
+    git("update-ref", ref, tip)
+    git("checkout", "-q", "--detach", "HEAD~2")
+    git("branch", "clean")
+    git("checkout", "-q", "clean")
+    git("branch", "-D", "main")
+    ledger = repo.parent / "ledger.json"
+    ledger.write_text(json.dumps({
+        "schema": 1, "pull_refs": {ref: tip}, "policy_sha256": receipt["policy_sha256"],
+        "findings": len(receipt["issues"]),
+        "findings_sha256": digest(json.dumps(sorted(json.dumps(i, sort_keys=True)
+                                                   for i in receipt["issues"])).encode()),
+    }))
+    reviewed = ("--reviewed-pull-refs", str(ledger))
+    code, result = check(*reviewed)
+    assert code == 0 and result["status"] == "PASS_WITH_REVIEWED_HISTORY"
+    assert result["full"]["status"] == "FAIL" and not result["active"]["issues"]
+    for other in ("refs/heads/main", "refs/tags/other", "refs/pull/8/head"):
+        git("update-ref", other, tip)
+        assert check(*reviewed)[0] == 1
+        git("update-ref", "-d", other)
+    git("checkout", "-q", "--detach", tip)
+    assert check(*reviewed)[0] == 1
+    git("checkout", "-q", "clean")
+    (repo / "new.txt").write_text(CANARY)
+    commit()
+    assert check(*reviewed)[0] == 1
+
 
 def test_identifier_matching_does_not_flag_a_substring_of_an_ordinary_word(history):
     repo, _, commit, check, words, _ = history

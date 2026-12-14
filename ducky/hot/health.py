@@ -44,6 +44,7 @@ from ducky.mem0_runtime import (
 from ducky.tool_envelope import ok as te_ok
 from ducky.utils import FACTS_DB, TEXT_FTS_DB
 from ducky.degradation import DegradationTracker
+from ducky.security import api_token as _rest_auth
 
 _API_PORT_FALLBACK = 8767
 
@@ -410,7 +411,7 @@ def _resolve_authz(request: Request) -> tuple[bool, bool]:
 def _main_token_presented(request) -> bool:
     """请求头是否带着主 token（AIDUMEM_API_TOKEN）——不依赖 api_server 是否可导入。"""
     from ducky.security.auth import safe_equal
-    token = os.environ.get("AIDUMEM_API_TOKEN", "").strip()
+    token = _rest_auth.api_token()
     if not token or request is None:
         return False
     try:
@@ -441,8 +442,7 @@ def _full_view_allowed(gate: bool, authz: bool, request=None) -> bool:
 
 
 def _public_view(full: dict) -> dict:
-    """f0.8：公开视图只留 status / version / health_status 与 data_dir_writable 布尔
-    （安装提示词第 7 步与负载均衡器要用）；degraded 组件名、warming_up 不再外露。"""
+    """Public status and two booleans. Keep diagnostic details private."""
     rp = (full.get("probes") or {}).get("runtime_paths") or {}
     # 匿名 /health 是探针，不是侦察报告：顶层键集被
     # test_first_run_experience.py::test_unauthenticated_health_uses_strict_allowlist
@@ -453,6 +453,7 @@ def _public_view(full: dict) -> dict:
         "status": full.get("status"),
         "version": full.get("version"),
         "health_status": full.get("health_status"),
+        "auth_gate_disabled": bool(full.get("auth_gate_disabled")),
         "probes": {
             "_redacted": "authenticate with the main token (Authorization: Bearer <AIDUMEM_API_TOKEN>) "
                          "or a console session to view runtime probes",
@@ -483,6 +484,24 @@ def _rerank_probe() -> dict:
                 "rerank_error": type(exc).__name__}
 
 
+def _auth_probe(probes: dict, warnings: list) -> None:
+    """Report effective credential sources and migration status without secrets."""
+    try:
+        from ducky.security.auth import active_session_count, password_source
+        probes["auth_gate_enabled"] = _auth_gate_enabled()
+        probes["auth_api_token_set"] = bool(_rest_auth.api_token())
+        probes["auth_ui_password"] = password_source() or "unset"
+        probes["auth_active_sessions"] = active_session_count()
+        probes["auth_ok"] = True
+        if not probes["auth_gate_enabled"] and _rest_auth.migration_pending():
+            probes["auth_migration_ok"] = False
+            probes["auth_migration_reason"] = _rest_auth.MIGRATION_WARNING
+            warnings.append(_rest_auth.MIGRATION_WARNING)
+    except Exception as exc:
+        probes["auth_ok"] = False
+        probes["auth_error"] = str(exc)[:120]
+
+
 def register_health_routes(app: FastAPI) -> None:
     full_cache: dict[str, object] = {"ts": 0.0, "value": None, "signature": None}
 
@@ -506,7 +525,7 @@ def register_health_routes(app: FastAPI) -> None:
                 except OSError:
                     paths.append((candidate, None, None))
         return tuple(paths) + (
-            bool(os.environ.get("AIDUMEM_API_TOKEN", "").strip()),
+            bool(_rest_auth.api_token()), _auth_gate_enabled(),
             bool(os.environ.get("AIDUMEM_UI_PASSWORD", "").strip()),
         )
 
@@ -577,9 +596,12 @@ def register_health_routes(app: FastAPI) -> None:
                 probes["memory_capacity"] = {"status": "unknown", "level": "unknown",
                                               "reason": "mem0_scope_pagination_not_configured"}
                 probes["memory_kernel"] = {"mode": "mem0", "state": "selected"}
-        except (ImportError, OSError, RuntimeError, TypeError, ValueError, AttributeError) as _cap_exc:
+        except (ImportError, OSError, RuntimeError, TypeError, ValueError, AttributeError,
+                sqlite3.Error) as _cap_exc:
             probes["memory_capacity"] = {"status": "unknown", "level": "unknown",
                                          "reason": type(_cap_exc).__name__}
+            if isinstance(_cap_exc, sqlite3.Error):
+                probes["memory_capacity_error"] = type(_cap_exc).__name__
 
         # v20.3 WP-A-02：恒绿字段不是探针。要么测真事实，要么删掉。
         # 这里的真事实不是“有没有另一个进程监听”（那是巡检脚本的职责），
@@ -1521,24 +1543,7 @@ def register_health_routes(app: FastAPI) -> None:
             probes["raw_drawer_ok"] = False
             probes["raw_drawer_error"] = str(e)[:120]
 
-        # 🔐 鉴权门禁探针（P0-1/P1-4 v19.4.1）：让部署方一眼看清
-        #    「我的记忆库现在到底有没有门禁」。此前 UI 口令与 API token
-        #    两套凭据互斥，部署方无从判断自己是被保护还是在裸奔。
-        #    只暴露「是否启用/启用来源」，绝不吐任何凭据内容。
-        try:
-            import os as _os
-            from ducky.security.auth import active_session_count, password_source
-            _tok = bool(_os.environ.get("AIDUMEM_API_TOKEN", "").strip())
-            _pwd_src = password_source()
-            _pwd_explicit = bool(_os.environ.get("AIDUMEM_UI_PASSWORD", "").strip()) or _pwd_src == "user"
-            probes["auth_gate_enabled"] = bool(_tok or _pwd_explicit)
-            probes["auth_api_token_set"] = _tok
-            probes["auth_ui_password"] = _pwd_src or "unset"
-            probes["auth_active_sessions"] = active_session_count()
-            probes["auth_ok"] = True
-        except Exception as e:
-            probes["auth_ok"] = False
-            probes["auth_error"] = str(e)[:120]
+        _auth_probe(probes, warnings)
 
         # 🔍 召回路径探针（P1-2/P1-4）：中文查询到底走了 FTS 索引还是 LIKE 全表扫。
         #    v19.4.0 之前中文恒落 LIKE 而文档宣称 trigram 索引，
@@ -1611,6 +1616,7 @@ def register_health_routes(app: FastAPI) -> None:
             degraded_details=_reconcile_degraded_details(degraded, probes),
             warnings=warnings,
             health_status=status,
+            auth_gate_disabled=not probes.get("auth_gate_enabled", True),
         )
         # Public health must remain useful for load balancers without becoming a
         # reconnaissance report. 门禁启用且未授权 → 留键说明的公开视图（见模块头注释）。
@@ -1647,6 +1653,7 @@ def register_health_routes(app: FastAPI) -> None:
         _gate, _authz = _resolve_authz(request)
         _anonymous = not _full_view_allowed(_gate, _authz, request)
         if _anonymous and _PUBLIC_CACHE["full"] is not None \
+                and _PUBLIC_CACHE["full"].get("auth_gate_disabled") is False \
                 and time.time() - _PUBLIC_CACHE["ts"] < _PUBLIC_TTL_SECONDS:
             # 匿名 + 30s 内已有全量结果：不重跑探针（Codex F-12）。
             return _public_view(_PUBLIC_CACHE["full"])

@@ -11,23 +11,19 @@
 
 ### 1. 形态：`f*.*`
 
-对外版本号、Tag、Release 一律 `f<major>.<minor>`（如 `f0.1`）。
+对外版本号、Tag、Release 默认采用 `f<major>.<minor>`（如 `f0.1`）。本次维护特例为包版本 `0.9.2` 对应公开标识 `f0.9++`。既有 `f0.9+` 标签和 Release 保持不变。标注候选版本后，发布标签与 Release 仍需单独授权。
 
 `f` = **future / fantasy / forever**。
 
-### 2. 两层版本，一一对应
+### 2. 版本映射
 
-`f0.1` **不是 PEP 440 合法版本**（PEP 440 要求数字开头），直接写进
-`pyproject.toml` 会让 `pip install` 失败。故分两层：
+| 用途 | 常量 | 本轮取值 |
+|---|---|---|
+| 包管理和服务版本，遵循 PEP 440 | `SERVICE_VERSION` | `0.9.2` |
+| 代码标识 | `FULL_VERSION` | `f0.9.2` |
+| 对外标识 | `PUBLIC_RELEASE_VERSION` | `f0.9++` |
 
-| 层 | 常量 | 取值示例 | 用途 |
-|---|---|---|---|
-| 技术版本 | `SERVICE_VERSION` | `0.1.0` | `pyproject.toml` / `manifest.json` / 包管理 |
-| 品牌版本 | `FULL_VERSION` | `f0.1` | 对外展示 / Tag / Release / README 宣称 |
-
-两者由 `LINEAGE` 第三列钉死一一对应，不许各走各的；守卫
-`test_readme_public_version_claim_matches_service_version` 逐字比对
-README 宣称与 `FULL_VERSION`。
+两仓使用同一套映射。`LINEAGE` 首条的第一、三列分别记录包版本和公开标识。README 标明候选状态，已发布版本的下载链接仍指向对应的历史标签。
 
 ### 3. 递进规则
 
@@ -41,7 +37,7 @@ README 宣称与 `FULL_VERSION`。
 
 - **小仓定位**：中间测试仓 + 代码备份仓；
 - **大仓定位**：对外公开仓；
-- 两仓 Tag/Release 用同一个 `f*.*`，不再出现「大仓 v20.4 / 小仓 v20.4.0」这类分叉。
+- 两仓用同一个对外标识。获准发布时，Release 标题必须与标签逐字相同。
 
 ### 5. 不变的铁律
 

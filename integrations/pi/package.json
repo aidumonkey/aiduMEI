@@ -1,6 +1,6 @@
 {
   "name": "@monkey2jack/aidumei-pi",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "private": true,
   "type": "module",
   "description": "Native aiduMEI memory bridge for Pi coding agent",

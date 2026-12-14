@@ -24,9 +24,31 @@ These are aggregate observations over 24 hours, not per-turn delivery guarantees
 
 The mem0 singleton is deliberately **not** a `/readyz` check: it initializes lazily, so a cold-started instance would flap 503 until its first request. Its state is the `mem0_singleton` probe in `/diagnostics`; native mode reports `not_applicable` rather than a false mem0 result.
 
+## REST authentication at startup
+
+On a fresh POSIX install the API creates a 256-bit local bearer token in
+`$AIDUMEM_DATA_DIR/.api-token.key` (default `data/.api-token.key`, mode 0600)
+when the service starts. It reuses that file on restart. Provide the token to
+Pi, MCP and scheduled jobs through their private `AIDUMEM_API_TOKEN` settings.
+An explicit service token always wins. Use an explicit token on systems without
+POSIX owner-only files and for non-loopback deployments. Keep the ASGI lifespan
+enabled. The server refuses unsafe token files and never logs the value.
+
+Data backups omit the key. Back it up privately if clients must keep using it.
+The non-secret `.api-token-required` marker tells a data-only restore to create
+a replacement key when no explicit token is supplied. Update clients accordingly.
+
+Existing installations without credentials retain local access in the 0.9 and
+0.10 series. A startup warning and `auth_migration` in `degraded` identify this
+temporary state. Configure a shared service and client token before 0.11, or
+set `AIDUMEM_AUTH=on` to generate one early. After migration, check that
+`auth_gate_disabled` is false and verify client calls with credentials.
+`AIDUMEM_AUTH=off` skips the generated credential on direct loopback only.
+Explicit tokens, configured console passwords and agent keys remain effective.
+
 ## Why `runtime_paths.data_dir_writable` is visible to anonymous callers (v20.4.1b 裁决)
 
-Anonymous `/health` responses redact all probe details (`probes._redacted`) except
+When authentication is enabled, anonymous `/health` responses redact all probe details (`probes._redacted`) except
 `runtime_paths`. This is deliberate, not an oversight:
 
 - Only **booleans** are exposed — never the path itself. `data_dir_writable: true`
@@ -47,6 +69,7 @@ the common case.
 | Field | Meaning | Healthy value | Failure direction |
 |---|---|---|---|
 | `health_status` | Overall endpoint health | `ok` | Inspect `degraded` and `warnings` |
+| `auth_gate_disabled` | Whether the REST gate is off, visible even without credentials | `false` | If true, review migration status and configuration |
 | `version` | Runtime service version | expected version | Wrong deployment or stale process |
 | `degraded` | Components currently unavailable | `[]` | Each item must have `degraded_details` |
 | `degraded_details` | Reasons and sources for degraded items | list explaining every item | Missing reason means observability debt |

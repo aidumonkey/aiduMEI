@@ -208,6 +208,7 @@ def test_bundle_excludes_credentials_and_key_directories(tmp_path):
     (source / '.ui_password_hash').write_text('synthetic-hash')
     (source / 'agent_keys.json').write_text('{"keys":[]}')
     (source / 'agent.key').write_text('synthetic-key')
+    (source / '.api-token.key').write_text('synthetic-local-token')
     key_dir = source / 'aidumei-keys'
     key_dir.mkdir()
     (key_dir / 'dudu.key').write_text('synthetic-key')
@@ -220,7 +221,8 @@ def test_bundle_excludes_credentials_and_key_directories(tmp_path):
     bundle._create_payload(source, target, inventory, sqlite_names, omitted)
 
     assert set(omitted) == {'.env', '.ui_initial_password', '.ui_password_hash',
-                            'agent_keys.json', 'agent.key', 'aidumei-keys', 'aidumei-keys/dudu.key'}
+                            '.api-token.key', 'agent_keys.json', 'agent.key',
+                            'aidumei-keys', 'aidumei-keys/dudu.key'}
     assert sorted(path.name for path in target.iterdir()) == ['keep.txt']
     assert (target / 'keep.txt').read_text() == 'ordinary data'
 

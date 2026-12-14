@@ -8,8 +8,15 @@ ducky.version — aiduMEI 版本信息唯一真相源
 v20.4.1a 起不再双写（四方外审 Sonnet #4：version.py 曾长达 1693 行，
 实际变成第二份变更日志，与 CHANGELOG 互为腐化源）。
 
+v0.9.2 (f0.9++ · 2026-12-15 · 记忆编辑、召回和写入可靠性维护候选)
+    用例总数 5104 → 5157（行为 4440 + 脚本/钩子 569 + 守卫 148）。此数来自 pytest --collect-only，表示收集数。
+    1. 控制台先读取完整记忆，再展示修改差异。内容已变化时拒绝过期保存，部分删除会显示未清理的层。
+    2. Pi 区分未找到与召回降级，按写入结果报告状态，并在接手待发任务前核对队列所有权。
+    3. Pi 兼容矩阵加入 1.10。升级检查区分 Native 和 Pi，备份排除敏感文件，推送前校验扫描策略。
+    4. 新安装默认启用 API 鉴权。Windows 等不支持 POSIX 文件权限的系统须显式设置 AIDUMEM_API_TOKEN。存量无令牌本机服务在 0.9.x 和 0.10.x 迁移期内会显示降级警告。
+
 v0.9.1 (f0.9+ · 2026-11-22 · 正式适配 pi + 召回体验收敛)
-    当前维护树计数 (2026-12-14, 版本不变): 用例总数 5067 → 5146 (行为 4429 + 脚本/钩子 569 + 守卫 148; pytest --collect-only 实收, 不代表全套通过).
+    当前维护树计数 (2026-12-09, 版本不变): 用例总数 5067 → 5104 (行为 4401 + 脚本/钩子 556 + 守卫 147; pytest --collect-only 实收, 不代表全套通过).
     发布时收集数 4855 → 4865（本版 = 行为 4233 + 脚本/钩子 486 + 守卫 146；另有 23 项 pi Node 行为测试）。
     1. 正式适配 pi（第六个一等宿主）：integrations/pi/ 原生 index.ts 覆盖 before_agent_start 召回、agent_settled 持久写入、session_shutdown 萃取与摘要再落库；manage.mjs 提供 install/check/uninstall。
     2. 持久 outbox、幂等回执、原子写入、重试、held 留证、重启续传与工作区白名单；不读取项目 .env，不自动部署到当前 pi。
@@ -19,7 +26,6 @@ v0.9.1 (f0.9+ · 2026-11-22 · 正式适配 pi + 召回体验收敛)
     6. 本版只提供升级与安装工具，不自动迁移 Claude Code / 现有助手；目标机器以后执行 integrations/pi/manage.mjs install 即可。
     7. SERVICE_VERSION 0.9.1 / FULL_VERSION f0.9.1；公开 Tag 与 Release 只有 f0.9+，无额外后缀。
     8. 同版维护：重排低分与向量、词面双重首位证据冲突时，保留原复合分并标记 _rerank_evidence_conflict；真实低分仍保留，普通候选照常融合和过滤，不调整部署阈值，需同源质量实测验收。
-    9. 同版维护：控制台长记忆编辑增加版本冲突保护；召回如实标注未找到与降级；Pi 兼容矩阵加入 1.10；写入回执、备份敏感路径与恢复检查进一步收紧。版本号与公开标签不变。
 
 v0.9.0 (f0.9 · 2026-11-19 · OpenChamber 正式适配 · 公开翻牌)
     用例总数 4818 → 4857（本版 = 行为 4225 + 脚本/钩子 486 + 守卫 146，pytest 收集实测；OpenChamber 适配器为纯 JS，20 项用例走 node --test）。
@@ -836,16 +842,10 @@ v20.4.0 (正式版 · 三方审计 P0/P1 整改 · 断点续修四环复测收�
 from __future__ import annotations
 
 # ── f 世代版本规格（f0.1 起，2026-09-23）──────────────────────────────
-# 对外版本号统一为 ``f*.*``：f = future / fantasy / forever。
-# Tag 与 Release 一律用它。
-#
-# 为什么还留一个数字版本：``f0.1`` **不是 PEP 440 合法版本**（必须数字开头），
-# 放进 pyproject.toml 会让 `pip install` 直接失败。故分两层——
-#   SERVICE_VERSION：数字版本，供 pyproject / manifest / 包管理（技术真相源）
-#   FULL_VERSION   ：对外品牌版本，供展示 / Tag / Release（对外真相源）
-# 两者一一对应，由 LINEAGE 第三列钉死，不许各走各的。
-SERVICE_VERSION = "0.9.1"
-FULL_VERSION = "f0.9.1"
+# SERVICE_VERSION is the PEP 440 package version. FULL_VERSION identifies the
+# running build. LINEAGE maps it to the public label used by this source tree.
+SERVICE_VERSION = "0.9.2"
+FULL_VERSION = "f0.9.2"
 # f0.6 是「七路外审整改一次到位 + 两项半落地」版。2026-10-22 经维护者
 # 授权推大仓、打公开 Tag/Release，版本身份由「内部候选」翻转为「公开
 # 正式版」，PUBLIC_RELEASE_VERSION 同步升至 f0.6（与 FULL_VERSION 一致）。
@@ -889,7 +889,7 @@ FULL_VERSION = "f0.9.1"
 # f0.9（2026-11-19）：维护者授权公开翻牌——正式适配 OpenChamber（第五个一等宿主：OpenCode plugin
 # 召回注入 + sessionEvents service 写入 + 空闲萃取），代码 f0.9.0；大仓 Tag/Release 升至 f0.9，
 # PUBLIC_RELEASE_VERSION 同步；LINEAGE 0.9.0 行对外列记 f0.9，FULL_VERSION 保持 f0.9.0（/health 不变）。
-PUBLIC_RELEASE_VERSION = "f0.9+"
+PUBLIC_RELEASE_VERSION = "f0.9++"
 
 # v20 deliberately has no current mythological codename.  Keep the symbols as
 # ``None`` for old integrations that import them, but all public/runtime
@@ -903,6 +903,7 @@ ARCHITECTURE = "Production-Grade AI Wisdom & Long-Term Memory Engine with 3-Laye
 
 # 历史版本谱系（最新在前）
 LINEAGE = (
+    ("0.9.2", "", "f0.9++", "f0.9.2（f0.9++ 维护候选）全文编辑、召回降级提示、写入回执与 Pi 队列恢复 · 2026-12-15"),
     ("0.9.1", "", "f0.9+", "f0.9.1（公开 f0.9+，2026-11-22 维护者授权翻牌）：正式适配 pi（第六个一等宿主：before_agent_start 召回注入、agent_settled 持久写入、session_shutdown 萃取与摘要再落库）；fresh rerank verdict 使用融合分；真实 pi 1.6.0 双会话验收与 17 项 Node 测试 · 2026-11-22"),
     ("0.9.0", "", "f0.9", "f0.9.0（公开 f0.9，2026-11-19 维护者授权翻牌）：正式适配 OpenChamber（第五个一等宿主：OpenCode plugin 召回注入 + sessionEvents service 写入 + 空闲萃取），Windows 真机验收（OpenChamber 2.7.2 / OpenCode 2.3.0）；轻量纪律 52KB 零运行时依赖 · 2026-11-19"),
     ("0.8.3", "", "f0.8++", "f0.8.3（公开 f0.8++，2026-11-18 维护者授权翻牌）：正式适配 DeepSeek Harness 0.2.2-rc.3（第四个一等宿主：原生插件+stdio MCP+持久 outbox 写入+空闲萃取），Windows 真机全链路验收+故障注入 PASS；8.3 短文件名白名单修复；mutation_journal Windows 目录 fsync 兼容 · 2026-11-18"),

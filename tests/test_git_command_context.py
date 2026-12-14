@@ -150,6 +150,10 @@ def test_receipt_tests_entry_scrubs_even_complete_ambient(monkeypatch, tmp_path)
 @pytest.mark.parametrize("entry", ["direct", "hook"])
 def test_full_gate_live_context_and_test_isolation(tmp_path, context_mode, entry):
     env = _env(tmp_path)
+    # The outer gate may itself be running against a public destination.
+    for key in list(env):
+        if key.startswith(("AIDUMEI_GATE_", "AIDUMEI_SCAN_", "AIDUMEI_POLICY_")):
+            del env[key]
     repo = tmp_path / "repo"
     _repo(repo, env)
     scripts = repo / "scripts"
@@ -173,11 +177,15 @@ def test_full_gate_live_context_and_test_isolation(tmp_path, context_mode, entry
     _git(repo, env, "add", "scripts", ".gitignore")
     _git(repo, env, "commit", "-qm", "gate fixture")
     base = _git(repo, env, "rev-parse", "HEAD")
-    remote = tmp_path / "remote.git"
+    # Both spellings identify the same private-scope fixture. The synthetic
+    # transport resolves to a local bare repo only with the live command config.
+    suffix = "monkey2jack/aiduMEI_dudu.git"
+    target = f"context-session://target/{suffix}"
+    remote = tmp_path / suffix
     subprocess.run(["git", "init", "-q", "--bare", str(remote)], env=env, check=True)
     _git(repo, env, "push", "-q", str(remote), "HEAD:refs/heads/main")
-    _git(repo, env, "remote", "add", "origin", "context-session://target/repo.git")
-    _git(repo, env, "remote", "add", "upstream", "context-session://target/repo.git")
+    _git(repo, env, "remote", "add", "origin", target)
+    _git(repo, env, "remote", "add", "upstream", target)
     _git(repo, env, "update-ref", "refs/remotes/origin/main", base)
     _git(repo, env, "update-ref", "refs/remotes/upstream/main", base)
     _git(repo, env, "commit", "-q", "--allow-empty", "-m", "candidate")
@@ -185,7 +193,7 @@ def test_full_gate_live_context_and_test_isolation(tmp_path, context_mode, entry
     subprocess.run(["bash", "scripts/install-hooks.sh"], cwd=repo, env=env,
                    capture_output=True, check=True)
     include = tmp_path / "session.gitconfig"
-    include.write_text(f'[url "{remote.as_uri()}"]\n\tinsteadOf = context-session://target/repo.git\n')
+    include.write_text(f'[url "{remote.as_uri()}"]\n\tinsteadOf = {target}\n')
     shim = tmp_path / "python-probe"
     shim.write_text(f'#!{sys.executable}\nimport os, sys\n'
                     'if sys.argv[1:3] == ["-m", "pytest"]:\n'
@@ -218,10 +226,24 @@ def test_full_gate_live_context_and_test_isolation(tmp_path, context_mode, entry
     evidence = tmp_path / "evidence"
     probe = tmp_path / "probe.json"
     live_probe = tmp_path / "live-git-probe.jsonl"
-    wordlist = tmp_path / "words.txt"
+    policy = Path(env["HOME"]) / ".config" / "aidumei"
+    policy.mkdir(mode=0o700, parents=True)
+    wordlist = policy / "f02_full_scan_words.txt"
     wordlist.write_text("synthetic-private-fragment-context\n")
+    wordlist.chmod(0o600)
+    monkey = tmp_path / "monkey"
+    checker = monkey / "bin" / "check_aidumei_release_policy.sh"
+    checker.parent.mkdir(parents=True)
+    checker.write_text(
+        '#!/usr/bin/env bash\nset -eu\n'
+        '[[ "$AIDUMEI_SCAN_SCOPE" == private ]]\n'
+        '[[ "$AIDUMEI_POLICY_DIR" == "$HOME/.config/aidumei" ]]\n'
+        'grep -Fxq synthetic-private-fragment-context "$AIDUMEI_POLICY_DIR/f02_full_scan_words.txt"\n'
+        'echo "synthetic policy verified"\n'
+    )
+    checker.chmod(0o700)
     env.update(AIDUMEM_PYTHON=str(shim), AIDUMEI_GATE_EVIDENCE_DIR=str(evidence),
-               AIDUMEI_SCAN_WORDLIST=str(wordlist),
+               MONKEY_HOME=str(monkey), AIDUMEI_POLICY_DIR=str(policy),
                AIDUMEI_IDENTITY_ALLOWLIST="Context Fixture <fixture@example.invalid>",
                CONTEXT_PROBE=str(probe), CONTEXT_LIVE_GIT_PROBE=str(live_probe),
                GIT_CONFIG_COUNT="3",
@@ -254,10 +276,13 @@ def test_full_gate_live_context_and_test_isolation(tmp_path, context_mode, entry
     if context_mode == "complete":
         assert delivery.is_file(), result.stdout + result.stderr
         assert json.loads(delivery.read_text())["sha"] == base
+        assert (run / "release-policy.log").read_text().strip() == "synthetic policy verified"
+        assert json.loads((run / "release-policy.step.json").read_text())["exit_code"] == 0
         assert all(json.loads(probe.read_text()).values())
         assert json.loads((run / "tests.step.json").read_text())["exit_code"] == 17
     else:
         assert not delivery.exists()
+        assert not (run / "release-policy.step.json").exists()
         assert not probe.exists()
         assert not (run / "tests.step.json").exists()
         assert "Delivery range is unverifiable" in result.stdout

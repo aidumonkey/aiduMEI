@@ -92,6 +92,26 @@ def live_remote_refs(repo: Path, remote: str,
     return refs
 
 
+def verify_public_refs(repo: Path, remote: str) -> dict[str, int]:
+    """Require a full clone with every advertised tip included in rev-list --all."""
+    if _git(repo, "rev-parse", "--is-shallow-repository").strip() != b"false":
+        raise DeliveryScopeError("Public history requires a full clone")
+    advertised = live_remote_refs(repo, remote)
+    local = {}
+    for row in _git(repo, "for-each-ref", "--format=%(refname) %(objectname)").decode().splitlines():
+        name, sha = row.split()
+        local[name] = sha
+    if not advertised:
+        raise DeliveryScopeError("No public refs advertised")
+    for name, sha in advertised.items():
+        ref = ("refs/remotes/" + remote + "/" + name[len("refs/heads/"):]
+               if name.startswith("refs/heads/") else name)
+        if local.get(ref) != sha:
+            raise DeliveryScopeError("Missing or outdated public ref")
+    return {"advertised": len(advertised),
+            "pull_refs": sum(name.startswith("refs/pull/") for name in advertised)}
+
+
 def resolve_delivery_base(repo: Path, remote: str, branch: str,
                           head: str = "HEAD") -> dict[str, str]:
     target = _push_location(repo, remote)
@@ -148,10 +168,13 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--remote", default="origin")
     parser.add_argument("--branch", default="main")
+    parser.add_argument("--scope", choices=("private", "public"))
     parser.add_argument("--receipt", type=Path)
     args = parser.parse_args()
     try:
         result = resolve_delivery_base(Path.cwd(), args.remote, args.branch)
+        if args.scope == "public":
+            result["public_refs"] = verify_public_refs(Path.cwd(), args.remote)
         if args.receipt:
             args.receipt.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
             args.receipt.chmod(0o600)

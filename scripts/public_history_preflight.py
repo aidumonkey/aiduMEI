@@ -55,7 +55,7 @@ def read_object(proc: subprocess.Popen, oid: str) -> tuple[str, bytes]:
     return header[1].decode(), data
 
 
-def audit(repo: Path, wordlist: str, manifest_path: str) -> dict:
+def audit(repo: Path, wordlist: str, manifest_path: str, *, separate=()) -> dict:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from scripts.release_scan import scan_bytes
 
@@ -87,8 +87,11 @@ def audit(repo: Path, wordlist: str, manifest_path: str) -> dict:
     if {expected_dataset, *allowed_baselines} & forbidden:
         raise ValueError("public fixtures must differ from every private fixture")
 
-    refs = git(repo, "for-each-ref", "--format=%(refname)").decode().splitlines()
-    commits = git(repo, "rev-list", "--all").decode().splitlines()
+    refs = [ref for ref in git(repo, "for-each-ref", "--format=%(refname)").decode().splitlines()
+            if ref not in separate]
+    # Only the second pass separates pinned PR tips. HEAD is always included.
+    revisions = [*("--exclude=" + ref for ref in separate), "--all", "HEAD"]
+    commits = git(repo, "rev-list", *revisions).decode().splitlines()
     if not refs or not commits:
         raise ValueError("empty repository is not a clean public history")
     issues: list[dict] = []
@@ -114,7 +117,7 @@ def audit(repo: Path, wordlist: str, manifest_path: str) -> dict:
             if kind == b"blob":
                 paths_by_oid.setdefault(oid.decode(), set()).add(path)
 
-    objects = [line.split()[0] for line in git(repo, "rev-list", "--objects", "--all").decode().splitlines()]
+    objects = git(repo, "rev-list", "--objects", "--no-object-names", *revisions).decode().splitlines()
     proc = subprocess.Popen(["git", "-C", str(repo), "cat-file", "--batch"],
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     # Whole identifiers are matched as tokens; paths, addresses and filenames
@@ -194,19 +197,51 @@ def audit(repo: Path, wordlist: str, manifest_path: str) -> dict:
                               "fixtures": hashlib.sha256(raw_manifest).hexdigest()}}
 
 
+def reconcile(repo: Path, words: str, fixtures: str, ledger: Path) -> dict:
+    """Preserve the full audit, then independently verify every other ref."""
+    full = audit(repo, words, fixtures)
+    if not full["issues"]:
+        return full
+    if ledger.is_symlink() or ledger.resolve().is_relative_to(repo.resolve()):
+        raise ValueError("review ledger must be external")
+    raw = ledger.read_bytes()
+    pin = json.loads(raw)
+    tips = pin.get("pull_refs")
+    digest = hashlib.sha256(json.dumps(sorted(json.dumps(item, sort_keys=True)
+                                              for item in full["issues"])).encode()).hexdigest()
+    if (pin.get("schema") != 1 or not isinstance(tips, dict) or not tips
+            or pin.get("policy_sha256") != full["policy_sha256"]
+            or pin.get("findings") != len(full["issues"]) or pin.get("findings_sha256") != digest):
+        return full
+    for ref, sha in tips.items():
+        if (not re.fullmatch(r"refs/pull/[1-9][0-9]*/(head|merge)", ref)
+                or git(repo, "show-ref", "--verify", "--hash", ref).decode().strip() != sha):
+            return full
+    active = audit(repo, words, fixtures, separate=tuple(tips))
+    if active["policy_sha256"] != full["policy_sha256"]:
+        raise ValueError("policy changed during audit")
+    return {"status": "PASS_WITH_REVIEWED_HISTORY" if active["status"] == "PASS" else "FAIL",
+            "full": full, "active": active, "reviewed_pull_refs": len(tips),
+            "reviewed_findings_sha256": digest, "ledger_sha256": hashlib.sha256(raw).hexdigest()}
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--repo", type=Path, default=Path.cwd())
+    ap.add_argument("--reviewed-pull-refs", type=Path)
     ap.add_argument("--wordlist", default=os.environ.get("AIDUMEI_HISTORY_SCAN_WORDLIST", ""))
     ap.add_argument("--fixture-manifest", default=os.environ.get("AIDUMEI_PUBLIC_FIXTURE_MANIFEST", ""))
     args = ap.parse_args(argv)
     try:
-        result = audit(args.repo.resolve(), args.wordlist, args.fixture_manifest)
+        if args.reviewed_pull_refs:
+            result = reconcile(args.repo.resolve(), args.wordlist, args.fixture_manifest, args.reviewed_pull_refs)
+        else:
+            result = audit(args.repo.resolve(), args.wordlist, args.fixture_manifest)
     except (ValueError, KeyError, OSError, subprocess.SubprocessError) as exc:
         print(json.dumps({"status": "BLOCKED", "reason": str(exc)}, ensure_ascii=True))
         return 2
     print(json.dumps(result, ensure_ascii=True))
-    return 0 if result["status"] == "PASS" else 1
+    return 0 if result["status"] in {"PASS", "PASS_WITH_REVIEWED_HISTORY"} else 1
 
 
 if __name__ == "__main__":

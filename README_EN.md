@@ -8,7 +8,7 @@
 
 aiduMEI is a **single-machine self-hosted** long-term memory service (Python / FastAPI, MIT licence). It runs on your own machine and hooks into AI hosts such as Claude Code, Codex CLI, Hermes, **DeepSeek Harness**, **OpenChamber** and **pi** through hooks or native extensions: before each turn it injects relevant memories into the model, after each turn it stores that turn, and when a session ends it distils one summary of "what this session was about". The host keeps short-term conversation state; aiduMEI keeps long-term memory. All data lives in a local data directory and can be backed up, deleted and restored.
 
-> The current public release is **f0.9+**: official pi support + recall quality convergence (package `0.9.1`, 2026-11-22). [Download the Release](https://github.com/monkey2jack/aiduMEI/releases/tag/f0.9%2B). Version-by-version history is in the [CHANGELOG](CHANGELOG.md).
+> The current public version is **f0.9++** (maintenance candidate, package `0.9.2`, build `f0.9.2`). [Download the published f0.9+ release](https://github.com/monkey2jack/aiduMEI/releases/tag/f0.9%2B) or read the [changelog](CHANGELOG.md).
 >
 > f0.9+ = code **f0.9.1** (on top of f0.9: **native Pi integration** — `before_agent_start` recall injection, durable `agent_settled` ingestion, session distillation and summary persistence; fresh-rerank verdicts use fused relevance). Pi users: see [integrations/pi/README.md](integrations/pi/README.md).
 >
@@ -19,6 +19,12 @@ aiduMEI is a **single-machine self-hosted** long-term memory service (Python / F
 > f0.7++ = code **f0.7.5** (the patch on top of f0.7+: second outside-audit P0 fixes — facts isolated per identity under key enforcement, write-policy principle 7 gaps closed, delete chain completed, write gate no longer bypassed by message shape). Previous public release: [f0.7++](https://github.com/monkey2jack/aiduMEI/releases/tag/f0.7%2B%2B) (package `0.7.5`, 2026-11-04).
 >
 > f0.7+ = code **f0.7.4** (the four patches on top of f0.7, published together: the f0.7.1 audit fixes, the f0.7.2 "what is worth remembering" write policy and one key per agent, the f0.7.3 per-agent memory isolation, and the f0.7.4 per-identity drop-term exemption and salience identity stamps). Principle 7 of the write policy (secrets, IDs, signatures, whole raw copies) is enforced; the others run in shadow mode first — see [docs/WRITE_POLICY.md](docs/WRITE_POLICY.md). Previous public release: [f0.7+](https://github.com/monkey2jack/aiduMEI/releases/tag/f0.7%2B) (package `0.7.4`, 2026-11-02).
+
+## What changed in f0.9++
+
+- The editor loads the entire memory and shows a diff before saving. If someone else changed it, reload the latest text before saving.
+- Pi distinguishes a degraded search from an empty result and reports whether a write was stored, deferred or rejected.
+- The Pi compatibility list now includes 1.10. Native and Pi installations have separate upgrade checks.
 
 ## What changed in f0.9+
 
@@ -163,7 +169,8 @@ Afterwards `docker compose ps` should show `healthy` (it probes `/livez` inside 
 
 | Variable | Purpose | Default |
 |---|---|---|
-| `AIDUMEM_API_TOKEN` | API auth token; mandatory for non-loopback binds | empty = loopback only |
+| `AIDUMEM_API_TOKEN` | An explicit token takes priority. On systems with POSIX file permissions, a fresh local installation saves its generated token in the owner-only `.api-token.key` file in the data directory. On Windows and other systems without these permissions, set `AIDUMEM_API_TOKEN` explicitly before first startup. | Required for non-loopback binds |
+| `AIDUMEM_AUTH` | Set `off` only on loopback without configured credentials. Existing databases without tokens show a degraded warning during the 0.9.x and 0.10.x migration window. Check `auth_gate_disabled` on `/health`. | Enabled for new installations |
 | `AIDUMEM_UI_PASSWORD` | Console passphrase (stored with PBKDF2) | empty |
 | `AIDUMEM_DATA_DIR` | Data directory | `data/` under the repo |
 | `AIDUMEM_API_PORT` | REST port | 8767 |
@@ -240,8 +247,8 @@ Auth: the HTTP (SSE) transport requires `AIDUMEM_API_TOKEN` on every bind, loopb
 
 | Dimension | Current |
 |------|------|
-| Total cases | **5146** (measured via `pytest --collect-only` on the public maintenance tree) = **4429 behavior + 569 script/hook + 148 guard**; the split is recomputable with `scripts/count_test_kinds.py` |
-| Clean dev machine | 5134 passed · **12 skipped** — expected only, not a measurement of this maintenance run: collection is 5146; the 12 Hermes host tests skip when every other test axis is installed, including Headless Chrome |
+| Total cases | **5157** (measured via `pytest --collect-only` on the public maintenance tree) = **4440 behavior + 569 script/hook + 148 guard**; the split is recomputable with `scripts/count_test_kinds.py` |
+| Clean dev machine | 5145 passed · **12 skipped** — expected only, not a measurement of this maintenance run: collection is 5157; the 12 Hermes host tests skip when every other test axis is installed, including Headless Chrome |
 | Basic install path | 1821 passed · **25 skipped** — requirements files only (**measured 2026-09-09 on the production box**, clean venv, older tree). From f0.7 the full suite also tests the legacy mem0 kernel and needs `requirements-mem0.txt`; the default native path with only `requirements.txt` is covered by a from-scratch install acceptance and the CI bare-install smoke (2026-10-29 lab box: install, health, write, recall, delete, restore passed) |
 | Sandbox on the production box | 1967 passed · **26 skipped** — **measured 2026-09-11** (older tree `de09794`, host source present, no `.env`, no ruff/mcp/fastembed) |
 | All axes present | 1844 passed · **1 skipped** — **measured 2026-09-09 on the production host** (older tree; tools, extras, host, model cache and the public LoCoMo dataset present) |
@@ -254,15 +261,15 @@ pytest tests/                                          # full regression
 python -m compileall ducky api_server.py mcp_server.py # compile check
 ```
 
-> **Why report both 5134 and 1821**: the first is this tree's expected pass count with only the 12 Hermes cases skipped, not a measured result; the second is the 2026-09-09 clean-venv measurement of the basic install path on an older tree. A number only means something with its environment, date and tree attached.
+> **Why report both 5145 and 1821**: the first is this tree's expected pass count with only the 12 Hermes cases skipped, not a measured result; the second is the 2026-09-09 clean-venv measurement of the basic install path on an older tree. A number only means something with its environment, date and tree attached.
 
 > **You can verify those 12 skips yourself**: all fifteen skip axes are registered in [docs/TESTING.md](docs/TESTING.md); `HERMES_SRC` is tri-state and reproducible in both directions:
 >
 > ```bash
 > pip install "mcp==1.30.0" ruff nltk regex numpy fastembed && python scripts/fetch_local_embed_model.py
-> pytest tests/ -q -rs | tail -1                                 # no host: 5134 passed, 12 skipped
-> HERMES_SRC=/path/to/hermes-agent pytest tests/ -q | tail -1    # target once the host and all other optional axes are present — with host: 5146 passed
-> HERMES_SRC=none pytest tests/ -q -rs | tail -1                 # forced off: 5134 passed, 12 skipped
+> pytest tests/ -q -rs | tail -1                                 # no host: 5145 passed, 12 skipped
+> HERMES_SRC=/path/to/hermes-agent pytest tests/ -q | tail -1    # target once the host and all other optional axes are present — with host: 5157 passed
+> HERMES_SRC=none pytest tests/ -q -rs | tail -1                 # forced off: 5145 passed, 12 skipped
 > ```
 >
 > The "with host" line needs all fifteen axes at once. On the production box in an isolated sandbox (host source present, no `.env`), the bare command on an older tree actually prints 1967 passed, 26 skipped (2026-09-11, `de09794`).

@@ -599,7 +599,8 @@ def register_config_routes(app: FastAPI) -> None:
                                     "AIDUMEM_UI_PASSWORD no longer works and can be removed")
         # f0.7.1：控制台改过的口令（source=user）会开启 API 门禁。没配 token 的回环部署，
         # 钩子 / MCP / cron 从此会 401 —— 明确告诉主人，而不是让接入方静默失联。
-        if not os.environ.get("AIDUMEM_API_TOKEN", "").strip():
+        from ducky.security.api_token import api_token
+        if not api_token():
             resp["warning"] = ("API 门禁已随口令开启，但未设置 AIDUMEM_API_TOKEN：不带凭据的钩子、MCP、"
                                "定时任务将收到 401，请设置 token 并让接入方带上 / API gate is now on "
                                "but AIDUMEM_API_TOKEN is unset: credential-less hooks/MCP/cron will get 401")

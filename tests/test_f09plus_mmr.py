@@ -39,6 +39,17 @@ def test_mmr_order_matches_previous_algorithm(monkeypatch, protect):
         assert [it["id"] for it in scoring.mmr_select(pool, limit, protect_ignited=protect)] == [
             it["id"] for it in reference_mmr(pool, limit, protect)]
 
+    # A concise update on the same topic should beat a lower-ranked tangent.
+    # An actual duplicate still incurs the full penalty in both modes.
+    note = "orchard report records rainfall soil temperature wind and humidity"
+    rows = [{"memory": note, "_hybrid_score": .95},
+            {"memory": note.upper(), "_hybrid_score": .90},
+            {"memory": "orchard harvest", "_hybrid_score": .84},
+            {"memory": "museum opening", "_hybrid_score": .79}]
+    assert scoring.mmr_select(rows, 2, protect_ignited=protect) == [rows[0], rows[3]]
+    assert scoring.mmr_select(rows, 2, protect_ignited=protect,
+                              symmetric_overlap=True) == [rows[0], rows[2]]
+
 
 def test_large_limit_tokenises_each_candidate_once(monkeypatch):
     monkeypatch.setenv("AIDUMEI_MMR_ENABLED", "1")

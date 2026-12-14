@@ -21,7 +21,8 @@ def client(monkeypatch, tmp_path):
 
 
 def _is_public(body: dict) -> bool:
-    return set(body) == {"status", "version", "health_status", "probes"} and \
+    return set(body) == {"status", "version", "health_status", "auth_gate_disabled", "probes"} and \
+        body["auth_gate_disabled"] is False and \
         set(body["probes"]) == {"_redacted", "runtime_paths"}
 
 

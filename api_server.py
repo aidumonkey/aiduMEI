@@ -70,6 +70,7 @@ import threading
 import uuid as _uuid
 import time
 from ducky.security.auth import safe_equal as _safe_equal
+from ducky.security import api_token as _rest_auth
 from pathlib import Path
 
 import uvicorn
@@ -135,9 +136,16 @@ async def _lifespan(_app: "FastAPI"):
     v20.2.4（外审 F-01）：安全门禁也挪到了这里，且放在 `_start_background()`
     **之前** —— 拒绝启动就该在建表、预热、起线程之前发生。
     """
-    # Initialize credentials at service startup, never as an import-time side effect.
-    _ensure_ui_password()
+    # Validate binding before creating any credentials, as main() does. The
+    # generated local token never substitutes for explicit public bind setup.
+    _rest_auth.clear()
     _enforce_public_binding_policy()
+    _enforce_single_process_policy()
+    from ducky.process_lock import acquire_api_process_lock
+    from ducky.utils import DATA_DIR
+    acquire_api_process_lock(DATA_DIR)
+    _rest_auth.initialize(DATA_DIR)
+    _ensure_ui_password()
     # f0.7.5（5 家外审共识）：配了 agent 钥匙却没开强制 / 主 token 未绑定 → 醒目告警。
     try:
         from ducky.agent_keys import startup_warnings
@@ -151,11 +159,6 @@ async def _lifespan(_app: "FastAPI"):
         logger.info("build git_sha=%s", _git_sha()[:12])
     except (ImportError, OSError, ValueError) as _e:  # 观测不许拖垮启动
         logger.debug("git_sha warm-up skipped: %s", _e)
-    # v20.3.2-beta（外审 P0-3）：单进程契约与公网熔断同级，**同样在起线程之前**。
-    _enforce_single_process_policy()
-    from ducky.process_lock import acquire_api_process_lock
-    from ducky.utils import DATA_DIR
-    acquire_api_process_lock(DATA_DIR)
     # Establish durable write debt before any background writer or request can run.
     # A corrupt/unreadable journal prevents startup; uncertain writes stay held
     # for explicit repair rather than being blindly submitted to the SDK again.
@@ -179,7 +182,10 @@ async def _lifespan(_app: "FastAPI"):
     except Exception as _exc:
         logger.warning("自定义互斥规则装载失败（忽略，使用内置规则）：%s", _exc)
     _start_background()
-    yield
+    try:
+        yield
+    finally:
+        _rest_auth.clear()
     # P2-20（v20.3.2 正式版 · Gemini P1-4）：优雅停机 —— 叫停七个循环，最多等 3s 让
     # 正在跑的一轮收尾。此前守护线程被进程退出硬切，半截巩固/反思留在库里。
     from ducky.shutdown import request_shutdown
@@ -266,14 +272,14 @@ app.mount("/api", _api_alias)
 #   钥匙 B：Authorization: Bearer <AIDUMEM_API_TOKEN>（脚本 / MCP / CI 用）
 # 任一有效即放行。门禁在「配置了 token **或** 配置了 UI 口令」时启用 ——
 # 于是只设 UI 口令的部署方也真的被保护，而不是自以为被保护。
-# 两者都没配时保持旧行为（本机回环零配置可用）。
+# 新装默认在启动时生成令牌。旧库的无凭据兼容期仅供回环迁移。
 #
 # 注意：token 与口令状态都在**请求时**实时读取，不在模块加载时定格。
 # 理由有二：① `/config/password` 可在运行时首次设置口令，门禁必须立刻生效；
 # ② 模块级常量会迫使测试用 sys.modules 清洗来切换部署形态，那会连带
 # 抹掉其它测试文件在 import 期做的 DB 重定向（本版施工中真实踩到）。
 def _api_token() -> str:
-    return os.environ.get("AIDUMEM_API_TOKEN", "").strip()
+    return _rest_auth.api_token()
 
 
 # 交互式 API 文档（/docs /redoc /openapi.json）是否免凭据。
@@ -682,6 +688,8 @@ def _enforce_public_binding_policy() -> None:
         return
     if _auth_enabled():
         return
+    if _rest_auth.disabled_by_operator():
+        raise RuntimeError("Fatal Security Policy: AIDUMEM_AUTH=off requires direct loopback")
     if os.environ.get("AIDUMEM_ALLOW_INSECURE_PUBLIC", "0").lower() in {"1", "true", "yes"}:
         # v22.0（雷霆审计 A7 · GLM F-04）：逃逸门组合闸。
         # INSECURE_PUBLIC=1 ∧ TRUST_PROXY=1 ∧ 无凭据 = 公网裸奔且三道防线
@@ -1292,11 +1300,6 @@ def main():
         # 排在两个专名之后：本地与 compose 部署的行为完全不变。
         _port_name, _port_raw = "PORT", os.environ.get("PORT")
     port = _int_env(_port_name, 8767, minimum=1, maximum=65535, raw=_port_raw)
-    if not _api_token():
-        logger.warning(
-            "⚠️ 未设置 AIDUMEM_API_TOKEN：REST 接口无鉴权。"
-            "本机/回环使用可接受；对外部署请务必设置 token。"
-        )
     env_pwd = os.environ.get("AIDUMEM_UI_PASSWORD", "").strip()
     if not env_pwd:
         logger.info("🔐 UI 登录使用 data/.ui_password_hash 安全凭据（或通过环境变量 AIDUMEM_UI_PASSWORD 配置）")

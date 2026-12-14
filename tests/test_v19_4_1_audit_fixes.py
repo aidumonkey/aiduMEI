@@ -1459,10 +1459,10 @@ def test_readme_public_version_claim_matches_service_version():
     assert m.group(1) == current, (
         f"README.md 宣称当前公开版本 {m.group(1)}，version.py 是 {current}"
     )
-    m = re.search(r"current public release is\s*\*\*([vf]\d+\.\d+(?:\.\d+)?\+*)", en)
-    assert m, "README_EN.md 缺少「current public release is fX.Y」宣称"
+    m = re.search(r"current public version is\s*\*\*([vf]\d+\.\d+(?:\.\d+)?\+*)", en)
+    assert m, "README_EN.md 缺少「current public version is fX.Y」宣称"
     assert m.group(1) == current, (
-        f"README_EN.md 宣称 current public release {m.group(1)}，version.py 是 {current}"
+        f"README_EN.md 宣称 current public version {m.group(1)}，version.py 是 {current}"
     )
 
     # 形态网（v20.5 preview）：**加粗版本号** 只要紧跟在这些「现在时版本宣称」语汇

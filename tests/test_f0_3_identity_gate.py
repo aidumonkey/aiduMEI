@@ -574,6 +574,18 @@ def test_delivery_base_is_live_target_main_and_head_ancestor(repo: Fixture) -> N
     assert proof["sha"] == old
     assert proof["tracking_ref"] == "refs/remotes/origin/main"
     assert proof["head"] == repo.git("rev-parse", "HEAD").stdout.strip()
+    # A local object alone cannot prove coverage of GitHub's read-only PR refs.
+    assert ds.verify_public_refs(repo.work, "origin")["pull_refs"] == 0
+    ref = "refs/pull/1/head"
+    subprocess.run(["git", "--git-dir", str(repo.remote), "update-ref", ref, old],
+                   env=repo.env, check=True)
+    with pytest.raises(ds.DeliveryScopeError):
+        ds.verify_public_refs(repo.work, "origin")
+    repo.git("update-ref", ref, proof["head"])
+    with pytest.raises(ds.DeliveryScopeError):
+        ds.verify_public_refs(repo.work, "origin")
+    repo.git("update-ref", ref, old)
+    assert ds.verify_public_refs(repo.work, "origin")["pull_refs"] == 1
 
 
 def test_public_identity_source_uses_exact_live_ref(repo: Fixture) -> None:
