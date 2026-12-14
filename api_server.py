@@ -144,45 +144,45 @@ async def _lifespan(_app: "FastAPI"):
     from ducky.process_lock import acquire_api_process_lock
     from ducky.utils import DATA_DIR
     acquire_api_process_lock(DATA_DIR)
-    _rest_auth.initialize(DATA_DIR)
-    _ensure_ui_password()
-    # f0.7.5（5 家外审共识）：配了 agent 钥匙却没开强制 / 主 token 未绑定 → 醒目告警。
     try:
-        from ducky.agent_keys import startup_warnings
-        for _w in startup_warnings():
-            logger.warning("⚠️ [AgentKeys] %s", _w)
-    except (ImportError, OSError, ValueError) as _e:  # 观测不许拖垮启动
-        logger.debug("agent key startup check skipped: %s", _e)
-    # f0.8+ C：启动时读一次 git HEAD，/health 的 git_sha 随代码走，不随 .env 漂移。
-    try:
-        from ducky.hot.health import _git_sha
-        logger.info("build git_sha=%s", _git_sha()[:12])
-    except (ImportError, OSError, ValueError) as _e:  # 观测不许拖垮启动
-        logger.debug("git_sha warm-up skipped: %s", _e)
-    # Establish durable write debt before any background writer or request can run.
-    # A corrupt/unreadable journal prevents startup; uncertain writes stay held
-    # for explicit repair rather than being blindly submitted to the SDK again.
-    from ducky.mutation_journal import startup_recover
-    recovery = startup_recover()
-    if recovery.get("error") or recovery.get("integrity") != "ok":
-        raise RuntimeError("mutation journal startup integrity check failed")
-    if recovery.get("status") != "ok":
-        logger.warning("Durable writes require repair: %d", recovery.get("repair_required", 0))
-    # v20.3.2 正式版（用户审计 H / GLM F-3）：设了本系统**不读**的 AIDUME?_ 变量，大概率是
-    # 拼错了前缀（AIDUMEM_/AIDUMEI_ 双前缀 90+ 个，分界无规律）。此前静默按默认值跑 ——
-    # 作者本人同一版本踩了两次。现在启动期扫 os.environ，未知名字 WARNING + 最接近的正确名。
-    from ducky.env_registry import warn_unknown_env_vars
-    warn_unknown_env_vars()
-    # E1（v20.3.2 正式版）：部署方自定义互斥规则（DATA_DIR/conflict_rules.json）—— 逃生阀终于接线
-    from ducky.conflict_resolver import load_custom_exclusion_patterns_from_file
-    try:
-        _n_rules = load_custom_exclusion_patterns_from_file()
-        if _n_rules:
-            logger.info("🐙 已装载 %d 条部署方自定义互斥规则", _n_rules)
-    except Exception as _exc:
-        logger.warning("自定义互斥规则装载失败（忽略，使用内置规则）：%s", _exc)
-    _start_background()
-    try:
+        _rest_auth.initialize(DATA_DIR)
+        _ensure_ui_password()
+        # f0.7.5（5 家外审共识）：配了 agent 钥匙却没开强制 / 主 token 未绑定 → 醒目告警。
+        try:
+            from ducky.agent_keys import startup_warnings
+            for _w in startup_warnings():
+                logger.warning("⚠️ [AgentKeys] %s", _w)
+        except (ImportError, OSError, ValueError) as _e:  # 观测不许拖垮启动
+            logger.debug("agent key startup check skipped: %s", _e)
+        # f0.8+ C：启动时读一次 git HEAD，/health 的 git_sha 随代码走，不随 .env 漂移。
+        try:
+            from ducky.hot.health import _git_sha
+            logger.info("build git_sha=%s", _git_sha()[:12])
+        except (ImportError, OSError, ValueError) as _e:  # 观测不许拖垮启动
+            logger.debug("git_sha warm-up skipped: %s", _e)
+        # Establish durable write debt before any background writer or request can run.
+        # A corrupt/unreadable journal prevents startup; uncertain writes stay held
+        # for explicit repair rather than being blindly submitted to the SDK again.
+        from ducky.mutation_journal import startup_recover
+        recovery = startup_recover()
+        if recovery.get("error") or recovery.get("integrity") != "ok":
+            raise RuntimeError("mutation journal startup integrity check failed")
+        if recovery.get("status") != "ok":
+            logger.warning("Durable writes require repair: %d", recovery.get("repair_required", 0))
+        # v20.3.2 正式版（用户审计 H / GLM F-3）：设了本系统**不读**的 AIDUME?_ 变量，大概率是
+        # 拼错了前缀（AIDUMEM_/AIDUMEI_ 双前缀 90+ 个，分界无规律）。此前静默按默认值跑 ——
+        # 作者本人同一版本踩了两次。现在启动期扫 os.environ，未知名字 WARNING + 最接近的正确名。
+        from ducky.env_registry import warn_unknown_env_vars
+        warn_unknown_env_vars()
+        # E1（v20.3.2 正式版）：部署方自定义互斥规则（DATA_DIR/conflict_rules.json）—— 逃生阀终于接线
+        from ducky.conflict_resolver import load_custom_exclusion_patterns_from_file
+        try:
+            _n_rules = load_custom_exclusion_patterns_from_file()
+            if _n_rules:
+                logger.info("🐙 已装载 %d 条部署方自定义互斥规则", _n_rules)
+        except Exception as _exc:
+            logger.warning("自定义互斥规则装载失败（忽略，使用内置规则）：%s", _exc)
+        _start_background()
         yield
     finally:
         _rest_auth.clear()

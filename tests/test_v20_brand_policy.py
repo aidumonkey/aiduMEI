@@ -142,6 +142,7 @@ _FROZEN_ENV_KEYS = {
     "AIDUMEM_API_BASE",
     "AIDUMEM_API_PORT",
     "AIDUMEM_API_TOKEN",
+    "AIDUMEM_AUTH",  # Explicit F-01 compatibility switch for the existing REST API.
     "AIDUMEM_BACKUP_ROOT",
     "AIDUMEM_BODY",
     "AIDUMEM_CONFIG_FILE",
@@ -357,8 +358,8 @@ def test_guard_tables_are_not_empty_and_point_at_real_files():
     assert {k for k, _ in _CRITICAL_ENV_READS} <= _FROZEN_ENV_KEYS, (
         "高危键表里有键不在冻结集里 —— 两张表对不上，说明其中一张已经过期"
     )
-    assert len(_FROZEN_ENV_KEYS) == 72, (  # f0.6+++ WP2: 73 -> 72 (the persona max-memories key removed with the persona count route)
-        "冻结集条数从 72 变成了 %d —— 请确认这是有意增删，"
+    assert len(_FROZEN_ENV_KEYS) == 73, (  # F-01 adds the documented AIDUMEM_AUTH switch.
+        "冻结集条数从 73 变成了 %d —— 请确认这是有意增删，"
         "而不是被一次批量改名带过去的。" % len(_FROZEN_ENV_KEYS)
     )
     rels = (

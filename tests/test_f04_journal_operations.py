@@ -46,10 +46,14 @@ def test_health_reports_debt_and_unknown_without_false_zero(monkeypatch, state, 
 def test_recovery_runs_after_ownership_before_writers(monkeypatch, corrupt):
     import api_server
     from ducky import mutation_journal, process_lock
+    from ducky.security import api_token
     from fastapi.testclient import TestClient
+    monkeypatch.delenv("AIDUMEM_API_TOKEN", raising=False)
+    monkeypatch.setenv("AIDUMEM_AUTH", "on")
     events = []
     monkeypatch.setattr(process_lock, "acquire_api_process_lock", lambda _: events.append("lock"))
     def recover():
+        assert api_token.api_token()
         events.append("recover")
         return {"status": "degraded", "integrity": "unknown" if corrupt else "ok",
                 "repair_required": 1}
@@ -63,6 +67,8 @@ def test_recovery_runs_after_ownership_before_writers(monkeypatch, corrupt):
     else:
         with TestClient(api_server.app):
             assert events == ["lock", "recover", "writers"]
+    assert not api_token.api_token()
+    assert not api_token.migration_pending()
 
 
 def test_online_backup_includes_all_sqlite_suffixes_and_live_wal(tmp_path):

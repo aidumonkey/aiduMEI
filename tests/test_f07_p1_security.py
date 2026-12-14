@@ -143,9 +143,14 @@ def test_p1_4_ip_spellings_are_private(url):
     assert _reject_private_endpoint(url)
 
 
-def test_p1_4_public_endpoints_pass_and_decision_section_is_checked():
+def test_p1_4_public_endpoints_pass_and_decision_section_is_checked(monkeypatch):
     from ducky.routes_config import _reject_private_endpoint, _validate_config_fields
+    from ducky.security import egress
+    # Exercise the actual policy against deterministic public and private DNS answers.
+    monkeypatch.setattr(egress, "_resolver", lambda host: ["2001:4860:4860::8888"] if host == "api.openai.com" else [])
     assert _reject_private_endpoint("https://api.openai.com/v1") is None
+    monkeypatch.setattr(egress, "_resolver", lambda host: ["127.0.0.1"])
+    assert _reject_private_endpoint("https://api.openai.com/v1") is not None
     err = _validate_config_fields("decision", {"openai_base_url": "https://0x7f000001/v1", "api_key": "k"},
                                   {"config": {"openai_base_url": "https://0x7f000001/v1", "api_key": "k"}}, {})
     assert err and "decision" in err
