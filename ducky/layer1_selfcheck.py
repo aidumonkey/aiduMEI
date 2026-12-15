@@ -376,6 +376,7 @@ def layer1_add_wrapper(memory, messages_json, user_id: str, metadata: dict, bank
     start = time.time()
     action = "new"
     details: dict = {"infer": bool(infer)}
+    add_result = None
 
     # 🔴v20：把域盖进 mem0 metadata —— 这是向量 payload 里唯一能承载 bank_id
     # 的通道（mem0.add 只认 messages/user_id/metadata）。不盖这个戳，命名域的
@@ -456,11 +457,29 @@ def layer1_add_wrapper(memory, messages_json, user_id: str, metadata: dict, bank
     elapsed_ms = int((time.time() - start) * 1000)
     details["ms"] = elapsed_ms
 
+    # Report only concrete completed mutations. An empty extraction, NONE,
+    # a missing id or a partial response must never acknowledge a new turn.
+    evidence = _confirmed_write(action, details, add_result)
     return {
         "status": "ok",
         "action": action,
         "details": details,
+        **({"write_outcome": "stored"} if evidence else {}),
     }
+
+
+def _confirmed_write(action, details, result):
+    if action == "updated":
+        return bool(details.get("existing_id"))
+    if action not in ("new", "merged") or not isinstance(result, dict):
+        return False
+    if result.get("error") or result.get("gated") or result.get("status", "ok") != "ok":
+        return False
+    rows = result.get("results")
+    return isinstance(rows, list) and bool(rows) and all(
+        isinstance(row, dict) and row.get("event") in ("ADD", "UPDATE")
+        and isinstance(row.get("id"), str) and row["id"].strip() for row in rows
+    )
 
 
 def _index_after_add(add_result, user_id: str, category: str | None = None, bank_id: str = "default",

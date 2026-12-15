@@ -145,6 +145,17 @@ function cleanPiTurn(messages) {
   return { messages: cleaned, recognized };
 }
 
+const PARTIAL_RETRY_STATUSES = new Set([400, 422]);
+
+function partialUserMessages(messages, error) {
+  if (!(error instanceof HttpError) || error.pending || !PARTIAL_RETRY_STATUSES.has(error.status)) return null;
+  if (!Array.isArray(messages) || !messages.some(message => message?.role === "assistant")) return null;
+  const users = messages.filter(message => message?.role !== "assistant");
+  if (!users.length || users.some(message => message?.role !== "user"
+      || typeof message.content !== "string" || !message.content.trim())) return null;
+  return users;
+}
+
 function normalizeRoot(root) {
   const text = asString(root).trim();
   return text && path.isAbsolute(text) ? path.resolve(text) : "";
@@ -742,11 +753,13 @@ export class Outbox {
     });
   }
 
-  async acknowledge(file, payload, raw, skippedReason = "", outcome = "unknown") {
+  async acknowledge(file, payload, raw, skippedReason = "", outcome = "unknown", omittedStatus = null) {
     return this.mutate(async () => {
       const acknowledgedAt = Date.now();
       await atomicJsonWrite(this.receiptFile(payload.key), { key: payload.key, acknowledgedAt,
-        ...(skippedReason ? { skippedReason, stored: false } : { writeOutcome: outcome }) });
+        ...(skippedReason ? { skippedReason, stored: false } : { writeOutcome: outcome }),
+        ...(omittedStatus === null ? {} : { partial: true, omitted: "assistant",
+          serverStatus: omittedStatus, stored: outcome === "stored" }) });
       if (!skippedReason && ["stored", "local_only"].includes(outcome)) {
         await atomicJsonWrite(path.join(this.receiptDir, "last-success.json"),
           { acknowledgedAt, writeOutcome: outcome });
@@ -858,13 +871,33 @@ export class Outbox {
       pi_assistant_entry_id: payload.assistantEntryId,
       ...(payload.envelopePolicy === PI_ENVELOPE_POLICY ? { pi_envelope_policy: PI_ENVELOPE_POLICY } : {}),
     };
-    const result = await this.client.add(payload.messages, metadata, `pi-ingest-${payload.key}`);
+    let result;
+    let omittedStatus = null;
+    try {
+      result = await this.client.add(payload.messages, metadata, `pi-ingest-${payload.key}`);
+    } catch (error) {
+      const reduced = partialUserMessages(payload.messages, error);
+      if (!reduced) throw error;
+      // Recheck the lease after the full request. Keep the original job and
+      // separate idempotency keys so a lost partial response can be replayed.
+      await this.assertOwner();
+      omittedStatus = error.status;
+      try {
+        result = await this.client.add(reduced, { ...metadata,
+          pi_partial_write: "assistant_omitted", pi_omitted_status: String(omittedStatus) },
+        `pi-ingest-partial-${payload.key}`);
+      } catch (partialError) {
+        if (partialError instanceof HttpError && !partialError.pending
+            && PARTIAL_RETRY_STATUSES.has(partialError.status)) throw error;
+        throw partialError;
+      }
+    }
     const outcome = writeOutcome(result);
     if (["gated", "partial", "unknown"].includes(outcome)) {
       await this.hold(file, `write_${outcome}`, outcome);
       return;
     }
-    await this.acknowledge(file, payload, raw, "", outcome);
+    await this.acknowledge(file, payload, raw, "", outcome, omittedStatus);
   }
 
   async processDistill(file, payload, raw) {

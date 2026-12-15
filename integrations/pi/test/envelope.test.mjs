@@ -77,6 +77,137 @@ test("signed summary preserves original bytes and seal for server verification",
     });
 });
 
+test("definitive 422 falls back to user-only partial write with an honest receipt", async () => {
+  const calls = [];
+  await rig({ add: async (...args) => { calls.push(args);
+      if (calls.length === 1) throw new HttpError(422, { detail: { status: "rejected", reason: "oversized_raw_copy" } });
+      return { status: "ok", action: "direct" }; }, distill: skippedDistill },
+    async (outbox, cwd) => {
+      const job = payload(cwd, "user words");
+      job.messages = [{ role: "user", content: "user words" }, { role: "assistant", content: "giant output" }];
+      const turnKey = stableKey("turn", "envelope", job.rawSessionId, job.userEntryId, job.assistantEntryId);
+      await outbox.enqueueTurn(job);
+      await outbox.flush();
+      assert.equal(calls.length, 2);
+      assert.equal(calls[0][0].length, 2);
+      assert.equal(calls[1][0].length, 1);
+      assert.equal(calls[1][0][0].role, "user");
+      assert.equal(calls[1][1].pi_partial_write, "assistant_omitted");
+      assert.equal(calls[1][1].pi_omitted_status, "422");
+      assert.equal(calls[1][2], `pi-ingest-partial-${turnKey}`);
+      assert.equal((await outbox.list("turn")).length, 0);
+      const receipt = JSON.parse(await readFile(outbox.receiptFile(turnKey), "utf8"));
+      assert.equal(receipt.writeOutcome, "stored");
+      assert.equal(receipt.stored, true);
+      assert.equal(receipt.partial, true);
+      assert.equal(receipt.omitted, "assistant");
+      assert.equal(receipt.serverStatus, 422);
+      assert.equal((await readdir(outbox.options.spoolDir)).filter(n => n.endsWith(".held")).length, 0);
+    });
+});
+
+test("partial rejection keeps terminal hold with evidence", async () => {
+  const calls = [];
+  await rig({ add: async (...args) => { calls.push(args); throw new HttpError(422, { detail: { status: "rejected" } }); }, distill: skippedDistill },
+    async (outbox, cwd) => {
+      const job = payload(cwd, "user words");
+      job.messages = [{ role: "user", content: "user words" }, { role: "assistant", content: "giant output" }];
+      await outbox.enqueueTurn(job);
+      await outbox.flush();
+      assert.equal(calls.length, 2);
+      assert.equal((await outbox.list("turn")).length, 0);
+      assert.equal((await readdir(outbox.options.spoolDir)).filter(n => n.endsWith(".held")).length, 1);
+    });
+});
+
+test("transient 5xx on the partial leg keeps retrying instead of holding", async () => {
+  const calls = [];
+  await rig({ add: async (...args) => { calls.push(args);
+      if (calls.length === 1) throw new HttpError(422);
+      throw new HttpError(500); }, distill: skippedDistill },
+    async (outbox, cwd) => {
+      const job = payload(cwd, "user words");
+      job.messages = [{ role: "user", content: "user words" }, { role: "assistant", content: "giant output" }];
+      await outbox.enqueueTurn(job);
+      await outbox.flush();
+      assert.equal(calls.length, 2);
+      assert.equal((await outbox.list("turn")).length, 1);
+      assert.equal((await readdir(outbox.options.spoolDir)).filter(n => n.endsWith(".held")).length, 0);
+    });
+});
+
+test("user-only rejection never partial-retries and keeps terminal hold", async () => {
+  let calls = 0;
+  await rig({ add: async () => { calls++; throw new HttpError(422, { detail: { status: "rejected", reason: "secret_only" } }); }, distill: skippedDistill },
+    async (outbox, cwd) => {
+      const job = payload(cwd, "only user words");
+      await outbox.enqueueTurn(job);
+      await outbox.flush();
+      assert.equal(calls, 1);
+      assert.equal((await outbox.list("turn")).length, 0);
+      assert.equal((await readdir(outbox.options.spoolDir)).filter(n => n.endsWith(".held")).length, 1);
+    });
+});
+
+function fullTurn(cwd) {
+  const job = payload(cwd, "user words");
+  job.messages.push({ role: "assistant", content: "assistant words" });
+  return job;
+}
+
+for (const outcome of ["unknown", "gated", "partial", "deferred", "local_only"]) {
+  test("400 fallback respects the " + outcome + " write receipt", async () => {
+    let calls = 0;
+    await rig({ add: async () => {
+      if (++calls === 1) throw new HttpError(400);
+      return outcome === "unknown" ? { status: "ok" } : { status: "ok", write_outcome: outcome };
+    }, distill: skippedDistill }, async (outbox, cwd) => {
+      const job = fullTurn(cwd);
+      const key = stableKey("turn", "envelope", job.rawSessionId, job.userEntryId, job.assistantEntryId);
+      await outbox.enqueueTurn(job);
+      await outbox.flush();
+      assert.equal(calls, 2);
+      const held = ["unknown", "gated", "partial"].includes(outcome);
+      const file = held ? path.join(outbox.receiptDir, `held-turn-${key}.json.json`) : outbox.receiptFile(key);
+      const receipt = JSON.parse(await readFile(file, "utf8"));
+      assert.equal(receipt.writeOutcome, outcome);
+      assert.notEqual(receipt.stored, true);
+      if (held) await assert.rejects(readFile(outbox.receiptFile(key)), { code: "ENOENT" });
+      else assert.equal(receipt.omitted, "assistant");
+    });
+  });
+}
+
+for (const [status, pending] of [[400, true], [422, true], [401], [403], [409], [429], [500]]) {
+  test("no user-only fallback for " + status + (pending ? " pending" : ""), async () => {
+    let calls = 0;
+    await rig({ add: async () => {
+      calls++;
+      throw new HttpError(status, { detail: { status: pending ? "pending" : "rejected" } });
+    }, distill: skippedDistill }, async (outbox, cwd) => {
+      await outbox.enqueueTurn(fullTurn(cwd));
+      await outbox.flush();
+      assert.equal(calls, 1);
+    });
+  });
+}
+
+test("losing ownership after rejection prevents the partial request", async () => {
+  let calls = 0;
+  const client = { distill: skippedDistill };
+  await rig(client, async (outbox, cwd) => {
+    client.add = async () => {
+      calls++;
+      outbox.ownsLock = false;
+      throw new HttpError(422);
+    };
+    const job = { ...fullTurn(cwd), key: "lost-lease" };
+    await assert.rejects(outbox.processTurn(outbox.jobFile("turn", job.key), job, JSON.stringify(job)),
+      /outbox_not_owner/);
+    assert.equal(calls, 1);
+  });
+});
+
 test("new empty turn has an explicit non-storage receipt", async () => {
   let calls = 0;
   await rig({ add: async () => { calls++; return { status: "ok" }; }, distill: skippedDistill },
