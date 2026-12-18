@@ -4,7 +4,7 @@ aiduMEI is a self-hosted long-term memory and wisdom engine for AI agents. It st
 
 ## Development copy red lines
 
-- This repository is a development copy. Do not touch the production directory, production database, `.env`, push tokens, or key files. Production is at `/home/jack/dudu-home/aiduMEI`.
+- This repository is a development copy. Do not touch the production directory, production database, `.env`, push tokens, or key files. Production is a separate checkout managed by the maintainer.
 - Do not change test assertions, skip tests, or delete tests to make them pass. Report test failures without accommodating them.
 - Do not delete any data files, databases, or historical records.
 - Do not amend commits, force-push, or rewrite already pushed history.
