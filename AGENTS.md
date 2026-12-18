@@ -2,6 +2,13 @@
 
 aiduMEI is a self-hosted long-term memory and wisdom engine for AI agents. It stores extracted facts, raw records, core memory, and recall traces behind a local HTTP API. It works with your host's native memory as the durable long-term layer; the host remains responsible for short-term conversation state.
 
+## Development copy red lines
+
+- This repository is a development copy. Do not touch the production directory, production database, `.env`, push tokens, or key files. Production is at `/home/jack/dudu-home/aiduMEI`.
+- Do not change test assertions, skip tests, or delete tests to make them pass. Report test failures without accommodating them.
+- Do not delete any data files, databases, or historical records.
+- Do not amend commits, force-push, or rewrite already pushed history.
+
 ## Release & Versioning Iron Rule (MUST FOLLOW)
 
 1. The GitHub Release title must equal its tag exactly. Use `--title "$TAG"` and put all other text in the release notes.
