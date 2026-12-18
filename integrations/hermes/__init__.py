@@ -168,7 +168,9 @@ class AiduMEIProvider(MemoryProvider):
         with self._cache_lock:
             cached = self._prefetch_cache.get(key)
         if cached is not None:
-            self._last_recall = RecallStatus(provider_label="aiduMEI", count=cached.count("\n- ") + (1 if cached else 0))
+            hits = cached.count("\n- ") + (1 if cached else 0)
+            self._last_recall = RecallStatus(provider_label="aiduMEI", count=hits)
+            logger.info("aiduMEI recall source=auto-inject hits=%d cached=1", hits)
             return cached
         try:
             res = self._request("POST", "/search", {
@@ -190,6 +192,7 @@ class AiduMEIProvider(MemoryProvider):
                     self._prefetch_cache.clear()
                 self._prefetch_cache[key] = out
             self._last_recall = RecallStatus(provider_label="aiduMEI", count=len(lines))
+            logger.info("aiduMEI recall source=auto-inject hits=%d", len(lines))
             return out
         except Exception as exc:  # noqa: BLE001
             logger.debug("aiduMEI prefetch failed: %s", exc)
@@ -392,6 +395,8 @@ class AiduMEIProvider(MemoryProvider):
                     "query": str(args.get("query") or ""), "user_id": self._user,
                     "bank_id": self._bank, "limit": int(args.get("limit") or 5),
                     "caller_user_id": self._user}, timeout=30)
+                hits = res.get("results") or res.get("memories") or []
+                logger.info("aiduMEI recall source=tool hits=%d", len(hits) if isinstance(hits, list) else 0)
                 return json.dumps(res, ensure_ascii=False)
             if tool_name == "aidumei_remember":
                 res = self._add_memory(str(args.get("content") or ""), {"source": "hermes-tool"})
