@@ -1,0 +1,8 @@
+name: aidumei
+label: aiduMEI Memory
+kind: exclusive
+version: 1.0.0
+description: "Long-term memory via aiduMEI: recall prefetch, turn sync, builtin-memory watermark spill, and search/remember/distill tools."
+hooks:
+  - on_memory_write
+  - on_session_end

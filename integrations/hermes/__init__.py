@@ -1,0 +1,435 @@
+"""aiduMEI memory provider for Hermes Agent.
+
+把 Hermes 的长期记忆接到 aiduMEI 服务：
+  · prefetch          → aiduMEI /search 召回注入
+  · sync_turn         → aiduMEI /add 落轮写入（后台线程）
+  · on_memory_write   → 镜像内置 MEMORY.md/USER.md 写入
+  · 水位线            → 内置记忆到 80%（可配）时：先全文搬进 aiduMEI，验证成功后再压缩整理
+  · 工具              → aidumei_search / aidumei_remember / aidumei_distill
+
+设计原则：先搬后压、搬失败不压、永不丢原文（压缩前 aiduMEI 必须已确认收下）。
+"""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import logging
+import os
+import pathlib
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from typing import Any, Optional
+
+from agent.memory_provider import MemoryProvider, RecallStatus, spawn_context_thread
+
+logger = logging.getLogger("hermes.memory.aidumei")
+
+ENTRY_DELIMITER = "\n§\n"
+DEFAULT_BASE_URL = "http://127.0.0.1:8767"
+DEFAULT_KEY_FILE = "~/.aidumei/agent.key"
+DEFAULT_USER = "default"
+DEFAULT_BANK = "default"
+DEFAULT_SPILL_RATIO = 0.8
+POINTER_PREFIX = "[记忆指针]"
+
+
+def _read_key(path: str) -> str:
+    try:
+        return pathlib.Path(os.path.expanduser(path)).read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+class AiduMEIProvider(MemoryProvider):
+    def __init__(self) -> None:
+        self._base_url = DEFAULT_BASE_URL
+        self._key = ""
+        self._user = DEFAULT_USER
+        self._bank = DEFAULT_BANK
+        self._session_id = ""
+        self._hermes_home = ""
+        self._spill_ratio = DEFAULT_SPILL_RATIO
+        self._memory_limit = 2200
+        self._user_limit = 1375
+        self._last_recall: Optional[RecallStatus] = None
+        self._pending: list[tuple[str, str, str]] = []
+        self._pending_lock = threading.Lock()
+        self._workers: list[threading.Thread] = []
+        self._prefetch_cache: dict[str, str] = {}
+        self._cache_lock = threading.Lock()
+
+    # ---------- identity ----------
+
+    @property
+    def name(self) -> str:
+        return "aidumei"
+
+    def is_available(self) -> bool:
+        return bool(_read_key(os.environ.get("AIDUMEI_KEY_FILE", DEFAULT_KEY_FILE)))
+
+    def identity_signature(self) -> dict[str, Any]:
+        return {"provider": "aidumei", "base_url": self._base_url,
+                "user": self._user, "bank": self._bank}
+
+    # ---------- lifecycle ----------
+
+    def initialize(self, session_id: str, **kwargs) -> None:
+        self._session_id = session_id or ""
+        self._hermes_home = str(kwargs.get("hermes_home") or "")
+        cfg = self._load_cfg()
+        self._base_url = str(cfg.get("base_url") or os.environ.get("AIDUMEI_BASE_URL") or DEFAULT_BASE_URL).rstrip("/")
+        self._key = _read_key(str(cfg.get("key_file") or os.environ.get("AIDUMEI_KEY_FILE") or DEFAULT_KEY_FILE))
+        self._user = str(cfg.get("user_id") or DEFAULT_USER)
+        self._bank = str(cfg.get("bank_id") or DEFAULT_BANK)
+        try:
+            self._spill_ratio = float(cfg.get("spill_ratio") or DEFAULT_SPILL_RATIO)
+        except (TypeError, ValueError):
+            self._spill_ratio = DEFAULT_SPILL_RATIO
+        if self._hermes_home:
+            mem = self._load_hermes_memory_cfg()
+            try:
+                self._memory_limit = int(mem.get("memory_char_limit", self._memory_limit))
+                self._user_limit = int(mem.get("user_char_limit", self._user_limit))
+            except (TypeError, ValueError):
+                pass
+
+    def _load_cfg(self) -> dict:
+        try:
+            import yaml
+            p = pathlib.Path(self._hermes_home or "") / "config.yaml"
+            if p.is_file():
+                doc = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+                mem = doc.get("memory") or {}
+                sub = mem.get("aidumei") or {}
+                return sub if isinstance(sub, dict) else {}
+        except Exception:
+            pass
+        return {}
+
+    def _load_hermes_memory_cfg(self) -> dict:
+        try:
+            import yaml
+            p = pathlib.Path(self._hermes_home) / "config.yaml"
+            if p.is_file():
+                doc = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+                return doc.get("memory") or {}
+        except Exception:
+            pass
+        return {}
+
+    def shutdown(self) -> None:
+        deadline = time.time() + 8
+        self._drain(deadline)
+        for t in list(self._workers):
+            t.join(timeout=max(0.0, deadline - time.time()))
+
+    # ---------- HTTP ----------
+
+    def _request(self, method: str, path: str, body: Optional[dict] = None,
+                 timeout: float = 30) -> dict:
+        url = self._base_url + path
+        data = None
+        headers = {"Authorization": f"Bearer {self._key}"}
+        if body is not None:
+            data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        req = urllib.request.Request(url, data=data, headers=headers, method=method)
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8") or "{}")
+
+    def _add_memory(self, text: str, metadata: Optional[dict] = None) -> dict:
+        body = {
+            "messages": [{"role": "user", "content": text}],
+            "user_id": self._user,
+            "bank_id": self._bank,
+            "caller_user_id": self._user,
+            "metadata": metadata or {},
+        }
+        return self._request("POST", "/add", body, timeout=120)
+
+    # ---------- prompt ----------
+
+    def system_prompt_block(self) -> str:
+        return (f"长期记忆托管在 aiduMEI（user={self._user}, bank={self._bank}）。"
+                "内置 MEMORY.md/USER.md 只放最核心的短条目；"
+                "需要历史细节时用 aidumei_search 检索，重要新事实用 aidumei_remember 写入。")
+
+    # ---------- recall ----------
+
+    def prefetch(self, query: str, *, session_id: str = "") -> str:
+        if not query or not query.strip():
+            return ""
+        key = query.strip()[:500]
+        with self._cache_lock:
+            cached = self._prefetch_cache.get(key)
+        if cached is not None:
+            self._last_recall = RecallStatus(provider_label="aiduMEI", count=cached.count("\n- ") + (1 if cached else 0))
+            return cached
+        try:
+            res = self._request("POST", "/search", {
+                "query": query[:2000], "user_id": self._user, "bank_id": self._bank,
+                "limit": 5, "caller_user_id": self._user,
+            }, timeout=20)
+            hits = res.get("results") or res.get("memories") or []
+            lines = []
+            for h in hits[:5]:
+                text = str(h.get("memory") or h.get("content") or "").strip()
+                if not text:
+                    continue
+                if len(text) > 400:
+                    text = text[:400] + "…"
+                lines.append("- " + text.replace("\n", " "))
+            out = ("aiduMEI 召回：\n" + "\n".join(lines)) if lines else ""
+            with self._cache_lock:
+                if len(self._prefetch_cache) > 64:
+                    self._prefetch_cache.clear()
+                self._prefetch_cache[key] = out
+            self._last_recall = RecallStatus(provider_label="aiduMEI", count=len(lines))
+            return out
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("aiduMEI prefetch failed: %s", exc)
+            self._last_recall = None
+            return ""
+
+    def recall_status(self) -> Optional[RecallStatus]:
+        return self._last_recall
+
+    def queue_prefetch(self, query: str, *, session_id: str = "") -> None:
+        if not query:
+            return
+        self._spawn("prefetch", lambda: self.prefetch(query, session_id=session_id))
+
+    # ---------- write ----------
+
+    def sync_turn(self, user_content: str, assistant_content: str, *,
+                  session_id: str = "", messages=None, turn_author=None) -> None:
+        if not user_content and not assistant_content:
+            return
+        payload = [
+            {"role": "user", "content": str(user_content or "")[:8000]},
+            {"role": "assistant", "content": str(assistant_content or "")[:8000]},
+        ]
+        meta = {"source": "hermes", "session_id": session_id or self._session_id}
+        self._enqueue(json.dumps(payload, ensure_ascii=False), "turn", meta)
+        self._spawn("sync_turn", self._drain_worker)
+
+    def on_session_end(self, messages) -> None:
+        self._spawn("session_end", self._drain_worker)
+
+    def _enqueue(self, text: str, kind: str, meta: dict) -> None:
+        with self._pending_lock:
+            self._pending.append((text, kind, json.dumps(meta, ensure_ascii=False)))
+
+    def _drain(self, deadline: float) -> None:
+        while time.time() < deadline:
+            with self._pending_lock:
+                if not self._pending:
+                    return
+                item = self._pending[0]
+            if not self._send_item(item):
+                return
+            with self._pending_lock:
+                if self._pending and self._pending[0] is item:
+                    self._pending.pop(0)
+
+    def _send_item(self, item) -> bool:
+        text, kind, meta_raw = item
+        try:
+            payload = json.loads(text)
+            body = {
+                "messages": payload,
+                "user_id": self._user, "bank_id": self._bank,
+                "caller_user_id": self._user,
+                "metadata": {**json.loads(meta_raw), "kind": kind},
+            }
+            self._request("POST", "/add", body, timeout=120)
+            return True
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("aiduMEI write failed (will retry next drain): %s", exc)
+            return False
+
+    def _drain_worker(self) -> None:
+        self._drain(time.time() + 90)
+
+    def _spawn(self, label: str, fn) -> None:
+        try:
+            t = spawn_context_thread(fn, name=f"aidumei-{label}")
+            t.start()
+            self._workers = [w for w in self._workers if w.is_alive()] + [t]
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("aiduMEI spawn failed: %s", exc)
+
+    # ---------- builtin memory watermark ----------
+
+    def on_memory_write(self, action: str, target: str, content: str,
+                        metadata: Optional[dict[str, Any]] = None) -> None:
+        meta = {"source": "hermes-memory-write", "target": target, "action": action}
+        if metadata:
+            for k in ("previous_content",):
+                if metadata.get(k):
+                    meta[k] = str(metadata[k])[:2000]
+        self._enqueue(json.dumps([
+            {"role": "user", "content": f"[内置记忆 {target} {action}] {content}"[:8000]},
+        ], ensure_ascii=False), "memory_write", meta)
+        self._spawn("memory_write", self._drain_worker)
+        self._check_watermark(target)
+
+    def _memory_path(self, target: str) -> pathlib.Path:
+        home = pathlib.Path(self._hermes_home or os.path.expanduser("~/.hermes"))
+        return home / "memories" / ("USER.md" if target == "user" else "MEMORY.md")
+
+    def _check_watermark(self, target: str) -> None:
+        path = self._memory_path(target)
+        limit = self._user_limit if target == "user" else self._memory_limit
+        try:
+            entries = self._read_entries(path)
+        except OSError:
+            return
+        total = len(ENTRY_DELIMITER.join(entries))
+        if limit <= 0 or total < limit * self._spill_ratio:
+            return
+        self._spawn(f"watermark-{target}", lambda: self._spill_and_compact(path, target, entries, limit))
+
+    @staticmethod
+    def _read_entries(path: pathlib.Path) -> list[str]:
+        try:
+            raw = path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return []
+        return [e for e in raw.split(ENTRY_DELIMITER) if e.strip()]
+
+    def _spill_and_compact(self, path: pathlib.Path, target: str,
+                           entries: list[str], limit: int) -> None:
+        # 1) copy every entry into aiduMEI first; abort on any failure (never compact un-backed data)
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+        for entry in entries:
+            try:
+                self._add_memory(
+                    f"[Hermes 内置记忆水位线搬运 · {target} · {stamp}] {entry}"[:8000],
+                    {"source": "hermes-memory-spill", "target": target, "reason": "watermark"})
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("aiduMEI spill failed; keeping builtin memory untouched: %s", exc)
+                return
+        # 2) verify the spill is searchable before rewriting (a direct search, not a guess)
+        try:
+            probe = self._request("POST", "/search", {
+                "query": entries[-1][:200], "user_id": self._user, "bank_id": self._bank,
+                "limit": 2, "caller_user_id": self._user}, timeout=20)
+            if not (probe.get("results") or probe.get("memories")):
+                logger.warning("aiduMEI spill not yet visible in search; skipping compaction this round")
+                return
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("aiduMEI spill verify failed; skipping compaction: %s", exc)
+            return
+        # 3) compact: keep the most recent entries + exactly one pointer entry
+        old_pointer = [e for e in entries if e.startswith(POINTER_PREFIX)]
+        body = [e for e in entries if not e.startswith(POINTER_PREFIX)]
+        keep = 6
+        while keep > 1:
+            kept = body[-keep:]
+            pointer = (f"{POINTER_PREFIX} 更早 {len(body) - keep} 条已存入 aiduMEI（user={self._user}, bank={self._bank}），"
+                       f"需要时用 aidumei_search 找回。")
+            candidate = kept + [pointer]
+            if len(ENTRY_DELIMITER.join(candidate)) < limit * (self._spill_ratio - 0.1):
+                self._atomic_write(path, candidate)
+                logger.info("builtin %s compacted %d -> %d entries (aiduMEI holds the originals)",
+                            path.name, len(entries), len(candidate))
+                return
+            keep //= 2
+        logger.warning("could not compact %s under watermark; leaving it as-is", path.name)
+
+    @staticmethod
+    def _atomic_write(path: pathlib.Path, entries: list[str]) -> None:
+        lock_path = path.with_suffix(path.suffix + ".lock")
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        fd_lock = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(fd_lock, fcntl.LOCK_EX)
+            fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".mem_", suffix=".tmp")
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    fh.write(ENTRY_DELIMITER.join(entries))
+                os.replace(tmp, path)
+            finally:
+                if os.path.exists(tmp):
+                    os.unlink(tmp)
+        finally:
+            fcntl.flock(fd_lock, fcntl.LOCK_UN)
+            os.close(fd_lock)
+
+    # ---------- tools ----------
+
+    def get_tool_schemas(self) -> list[dict[str, Any]]:
+        return [
+            {"name": "aidumei_search",
+             "description": f"在 aiduMEI 长期记忆里语义检索（user={self._user}, bank={self._bank}）。查人、事、约定、偏好时先用它，别凭印象说不知道。",
+             "parameters": {"type": "object", "properties": {
+                 "query": {"type": "string", "description": "要查找的内容"},
+                 "limit": {"type": "integer", "minimum": 1, "maximum": 20, "default": 5}},
+                 "required": ["query"]}},
+            {"name": "aidumei_remember",
+             "description": "把一条值得长期保留的事实写进 aiduMEI 记忆（自动抽取落库）。",
+             "parameters": {"type": "object", "properties": {
+                 "content": {"type": "string", "description": "要记住的事实，一句或几句"}},
+                 "required": ["content"]}},
+            {"name": "aidumei_distill",
+             "description": "对 aiduMEI 里某个会话做精华萃取（返回 summary，不自动落库）。",
+             "parameters": {"type": "object", "properties": {
+                 "session_id": {"type": "string", "description": "aiduMEI 的会话 id"},
+                 "force": {"type": "boolean", "default": False}},
+                 "required": ["session_id"]}},
+        ]
+
+    def handle_tool_call(self, tool_name: str, args: dict[str, Any], **kwargs) -> str:
+        try:
+            if tool_name == "aidumei_search":
+                res = self._request("POST", "/search", {
+                    "query": str(args.get("query") or ""), "user_id": self._user,
+                    "bank_id": self._bank, "limit": int(args.get("limit") or 5),
+                    "caller_user_id": self._user}, timeout=30)
+                return json.dumps(res, ensure_ascii=False)
+            if tool_name == "aidumei_remember":
+                res = self._add_memory(str(args.get("content") or ""), {"source": "hermes-tool"})
+                return json.dumps(res, ensure_ascii=False)
+            if tool_name == "aidumei_distill":
+                q = urllib.parse.urlencode({"session_id": str(args.get("session_id") or ""),
+                                           "user_id": self._user, "bank_id": self._bank,
+                                           "force": "true" if args.get("force") else "false"})
+                res = self._request("POST", "/session/distill?" + q, None, timeout=120)
+                return json.dumps(res, ensure_ascii=False)
+            return json.dumps({"error": f"unknown tool {tool_name}"})
+        except Exception as exc:  # noqa: BLE001
+            return json.dumps({"error": type(exc).__name__, "detail": str(exc)[:300]}, ensure_ascii=False)
+
+    # ---------- config surface ----------
+
+    def get_config_schema(self) -> list[dict[str, Any]]:
+        return [
+            {"key": "base_url", "label": "aiduMEI 地址", "type": "text", "default": DEFAULT_BASE_URL},
+            {"key": "key_file", "label": "agent key 文件", "type": "text", "default": DEFAULT_KEY_FILE},
+            {"key": "user_id", "label": "user", "type": "text", "default": DEFAULT_USER},
+            {"key": "bank_id", "label": "bank", "type": "text", "default": DEFAULT_BANK},
+            {"key": "spill_ratio", "label": "内置记忆水位线比例", "type": "number", "default": DEFAULT_SPILL_RATIO},
+        ]
+
+    def save_config(self, values: dict[str, Any], hermes_home: str) -> None:
+        path = pathlib.Path(hermes_home) / "config.yaml"
+        import yaml
+        doc = yaml.safe_load(path.read_text(encoding="utf-8")) if path.is_file() else {}
+        doc = doc or {}
+        mem = doc.setdefault("memory", {})
+        sub = mem.setdefault("aidumei", {})
+        for k in ("base_url", "key_file", "user_id", "bank_id", "spill_ratio"):
+            if k in values and values[k] not in (None, ""):
+                sub[k] = values[k]
+        path.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False), encoding="utf-8")
+
+
+def register(ctx) -> None:
+    """Called by the memory plugin discovery system."""
+    ctx.register_memory_provider(AiduMEIProvider())
