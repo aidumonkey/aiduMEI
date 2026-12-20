@@ -38,7 +38,7 @@ Changing mode requires a service restart. If you previously ran `cloud`, run the
 ## Install and start
 
 ```bash
-git clone https://github.com/monkey2jack/aiduMEI.git
+git clone https://gitee.com/monkey2jack/aiduMEI.git
 cd aiduMEI
 python3.12 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt

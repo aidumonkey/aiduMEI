@@ -6,7 +6,7 @@
 
 Report privately via GitHub's private vulnerability reporting:
 
-- Go to <https://github.com/monkey2jack/aiduMEI/security/advisories/new>
+- Go to <https://gitee.com/monkey2jack/aiduMEI/issues>
 
 If that channel is unavailable, open a minimal public issue asking for a
 private contact — do not include any details of the vulnerability.
