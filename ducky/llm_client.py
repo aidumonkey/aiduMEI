@@ -34,6 +34,11 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Optional
 
+# W1（2026-12-21）网络退避：模块级常量与 sleep 绑定——测试只 patch 本模块属性，
+# 不动全局 time 模块（否则会连测试自己的假网关 handler 一起桩掉）。
+_NETWORK_RETRY_DELAYS = (2, 8, 30)
+_RETRY_SLEEP = time.sleep
+
 import requests
 
 from ducky.env_config import float_env, int_env
@@ -727,18 +732,30 @@ def call_llm(
     # 闸门超时（LLMConcurrencyTimeout）不触发 fallback —— 那是本进程并发槽的事，
     # 换模型解决不了，按原契约走 gate_timeout。
     chain = _models_chain(cfg)
+    network_retry_delays = _NETWORK_RETRY_DELAYS
     outcome = "failed"
     try:
         for idx, model in enumerate(chain):
-            try:
-                content = _complete_with_model(endpoint, cfg["api_key"], model, messages,
-                                               max_tokens, temperature, timeout, reasoning_effort,
-                                               stage="primary" if idx == 0 else "fallback")
-            except LLMConcurrencyTimeout:
-                raise
-            except Exception as e:
-                logger.warning("LLM 直接调用异常（%s）: %s", model, type(e).__name__)
-                content = None
+            content = None
+            for retry in range(len(network_retry_delays) + 1):
+                try:
+                    content = _complete_with_model(endpoint, cfg["api_key"], model, messages,
+                                                   max_tokens, temperature, timeout, reasoning_effort,
+                                                   stage="primary" if idx == 0 else "fallback")
+                    break
+                except (requests.ConnectionError, requests.Timeout) as e:
+                    if retry >= len(network_retry_delays):
+                        logger.warning("LLM 网络调用失败（%s）: %s", model, type(e).__name__)
+                        break
+                    delay = network_retry_delays[retry]
+                    logger.warning("LLM 网络调用失败（%s）: %s，retry %d/3 in %ds",
+                                   model, type(e).__name__, retry + 1, delay)
+                    _RETRY_SLEEP(delay)
+                except LLMConcurrencyTimeout:
+                    raise
+                except Exception as e:
+                    logger.warning("LLM 直接调用异常（%s）: %s", model, type(e).__name__)
+                    break
             if content:
                 outcome = "ok"
                 if idx:
