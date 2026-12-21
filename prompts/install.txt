@@ -1,6 +1,6 @@
 你现在是部署工程师。请在我这台机器上部署 aiduMEI（爱嘟优忆思，智能体通用智慧引擎）。必须一步一步做，每一步做完先自己验证通过，再做下一步；任何一步失败就停下来告诉我原因，不要跳过、不要假装成功。
 第 1 步：检查环境。运行 python3 --version 和 git --version。要求 Python 3.10–3.12（推荐 3.12）。缺少就先装好。
-第 2 步：取代码。运行 git clone https://github.com/monkey2jack/aiduMEI.git ，然后 cd aiduMEI。
+第 2 步：取代码。运行 git clone https://gitee.com/monkey2jack/aiduMEI.git ，然后 cd aiduMEI。
 第 3 步：读 AGENTS.md。这是唯一入口文件，包含挡位选择表、安装命令、验证脚本和运维指引。不要读 README.md 主文——AGENTS.md 已经把所有需要的东西整理好了。
 第 4 步：装依赖。python3.12 -m venv .venv && source .venv/bin/activate，然后 pip install -r requirements.txt。
 第 5 步：选挡位。读 AGENTS.md 的挡位决策表。如果机器没有 API Key，选 local 档（零依赖、零 token），并追加运行 pip install .[local-embed] && python scripts/fetch_local_embed_model.py。如果有 key，选 cloud 或 auto 档。

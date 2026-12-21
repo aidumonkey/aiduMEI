@@ -1,5 +1,19 @@
 # aiduMEI 版本演进史
 
+## v0.9.3 (f0.9++ 维护 · 2026-12-22 · 归并抗断网 + Hermes 插件加固六项)
+> 内部版本 0.9.2 → 0.9.3（大仓发行版号保持 f0.9++，不翻牌）；用例总数 5125 → 5186（pytest --collect-only 实测）。
+
+- **归并抗断网（W1）**：`call_llm` 网络类异常（ConnectionError/Timeout）在同模型上按 2s/8s/30s 重试 3 次后才换备胎；归并窗口连续 5 簇 LLM 失败提前中止并落 `aborted` 标记（`consolidation_runs` 新增列，additive 迁移已登记总账），水位不前进；中止后 30 分钟补跑、最多 3 次，补跑仍失败留日志证据。修复 12-20/12-21 凌晨各 117 次 ConnectionError 全灭、归并停摆推高容量的问题。
+- **Hermes 插件加固六项（W7a–f，全部带测试）**：
+  - W7a `on_memory_write` 加 `**kwargs` 容忍宿主未来加参；透传 1.0.8 的 `metadata.scope_version` 便于按版本去重。
+  - W7b 压缩内置记忆前改「逐条 durable 回执（`write_outcome=stored`）+ 逐条精确验证」，替换原先「搜索出任意结果即放行」的弱校验；任一条未确认即中止压缩并保留原文。
+  - W7c 压缩前把 MEMORY.md/USER.md 原文备份为带时间戳文件，保留最近 7 份；备份失败绝不带病压缩。
+  - W7d 核实插件压缩与 Hermes 内置 memory 工具用同一把 `<memory-file>.lock`（fcntl.flock），互斥语义由测试钉住。
+  - W7e 写队列落盘 jsonl（追加 + flock 防写花），启动按 FIFO 补发，损坏行告警跳过，网关重启不再丢未发轮次。
+  - W7f 新增「插件 × 当前安装 Hermes」接口形状兼容门禁测试，宿主加参时显式报错指向适配项；以后升 Hermes 前必过此关。
+- 巡检工具同步：`.env` 与内核配置基线刷新（env-baseline-20261221_205243），维护签文重签 Hermes 1.0.8（含 resign_reason）；sampler/publish/presteps SHA 链同步。
+- 版本对齐：SERVICE_VERSION 0.9.3 / FULL_VERSION f0.9.3（pyproject.toml、manifest.json、OpenChamber 与 pi 的 package.json 同步）；公开版 PUBLIC_RELEASE_VERSION 保持 f0.9++。
+
 ## v0.9.2 (f0.9++ · 2026-12-15 · 记忆编辑、召回和写入可靠性维护)
 > 用例总数 5157 → 5158（行为 4441 + 脚本/钩子 569 + 守卫 148）。发布时收集 5157 项（行为 4440 + 脚本/钩子 569 + 守卫 148）。计数来自 pytest --collect-only。
 

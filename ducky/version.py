@@ -8,6 +8,17 @@ ducky.version — aiduMEI 版本信息唯一真相源
 v20.4.1a 起不再双写（四方外审 Sonnet #4：version.py 曾长达 1693 行，
 实际变成第二份变更日志，与 CHANGELOG 互为腐化源）。
 
+v0.9.3 (f0.9++ 维护 · 2026-12-22 · 归并抗断网 + Hermes 插件加固六项)
+    用例总数 5125 → 5186（pytest --collect-only 实测）。
+    1. 归并抗断网（W1）：call_llm 网络类异常同模型 2s/8s/30s 重试 3 次再换备胎；归并连续 5 簇失败提前中止
+       （consolidation_runs 补 aborted 列，additive 迁移已登记总账），水位不前进；30 分钟补跑最多 3 次。
+    2. Hermes 插件加固六项（W7a–f，全部带测试）：on_memory_write 容忍宿主加参并透传 scope_version；
+       压缩前逐条 durable 回执 + 精确验证；压缩前 7 份时间戳备份；压缩锁与内置工具同源验证（同一 flock）；
+       写队列 jsonl 落盘、启动 FIFO 补发；宿主接口形状兼容门禁测试。
+    3. 巡检同步：env-baseline-20261221_205243 基线刷新、签文重签 Hermes 1.0.8（resign_reason）、
+       sampler/publish/presteps SHA 链同步。
+    4. SERVICE_VERSION 0.9.3 / FULL_VERSION f0.9.3；公开版保持 f0.9++ 不翻牌（维护者钦定）。
+
 v0.9.2 (f0.9++ · 2026-12-15 · 记忆编辑、召回和写入可靠性维护)
     用例总数 5157 → 5158（行为 4441 + 脚本/钩子 569 + 守卫 148）。发布时收集 5157 项（行为 4440 + 脚本/钩子 569 + 守卫 148）。计数来自 pytest --collect-only。
     1. 控制台先读取完整记忆，再展示修改差异。内容已变化时拒绝过期保存，部分删除会显示未清理的层。
@@ -845,8 +856,8 @@ from __future__ import annotations
 # ── f 世代版本规格（f0.1 起，2026-09-23）──────────────────────────────
 # SERVICE_VERSION is the PEP 440 package version. FULL_VERSION identifies the
 # running build. LINEAGE maps it to the public label used by this source tree.
-SERVICE_VERSION = "0.9.2"
-FULL_VERSION = "f0.9.2"
+SERVICE_VERSION = "0.9.3"
+FULL_VERSION = "f0.9.3"
 # f0.6 是「七路外审整改一次到位 + 两项半落地」版。2026-10-22 经维护者
 # 授权推大仓、打公开 Tag/Release，版本身份由「内部候选」翻转为「公开
 # 正式版」，PUBLIC_RELEASE_VERSION 同步升至 f0.6（与 FULL_VERSION 一致）。
@@ -904,6 +915,7 @@ ARCHITECTURE = "Production-Grade AI Wisdom & Long-Term Memory Engine with 3-Laye
 
 # 历史版本谱系（最新在前）
 LINEAGE = (
+    ("0.9.3", "", "f0.9++", "f0.9.3（f0.9++ 维护）归并抗断网重试+早停补跑、Hermes 插件加固六项（写入 kwargs/scope_version、压缩逐条回执校验、压缩前 7 份时间戳备份、压缩锁同源验证、jsonl 落盘写队列、宿主兼容门禁）· 2026-12-22"),
     ("0.9.2", "", "f0.9++", "f0.9.2（f0.9++ 维护）全文编辑、召回降级提示、写入回执与 Pi 队列恢复 · 2026-12-15"),
     ("0.9.1", "", "f0.9+", "f0.9.1（公开 f0.9+，2026-11-22 维护者授权翻牌）：正式适配 pi（第六个一等宿主：before_agent_start 召回注入、agent_settled 持久写入、session_shutdown 萃取与摘要再落库）；fresh rerank verdict 使用融合分；真实 pi 1.6.0 双会话验收与 17 项 Node 测试 · 2026-11-22"),
     ("0.9.0", "", "f0.9", "f0.9.0（公开 f0.9，2026-11-19 维护者授权翻牌）：正式适配 OpenChamber（第五个一等宿主：OpenCode plugin 召回注入 + sessionEvents service 写入 + 空闲萃取），Windows 真机验收（OpenChamber 2.7.2 / OpenCode 2.3.0）；轻量纪律 52KB 零运行时依赖 · 2026-11-19"),

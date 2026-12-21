@@ -8,7 +8,7 @@
 
 aiduMEI is a **single-machine self-hosted** long-term memory service (Python / FastAPI, MIT licence). It runs on your own machine and hooks into AI hosts such as Claude Code, Codex CLI, Hermes, **DeepSeek Harness**, **OpenChamber** and **pi** through hooks or native extensions: before each turn it injects relevant memories into the model, after each turn it stores that turn, and when a session ends it distils one summary of "what this session was about". The host keeps short-term conversation state; aiduMEI keeps long-term memory. All data lives in a local data directory and can be backed up, deleted and restored.
 
-> The current public version is **f0.9++** (package `0.9.2`, build `f0.9.2`). The `main` branch includes subsequent fixes for write confirmation and partial writes in Pi. The [release archive](https://gitee.com/monkey2jack/aiduMEI/releases/tag/f0.9%2B%2B) retains the original code. See the [changelog](CHANGELOG.md).
+> The current public version is **f0.9++** (package `0.9.3`, build `f0.9.3`). The `main` branch includes subsequent fixes for write confirmation and partial writes in Pi. The [release archive](https://gitee.com/monkey2jack/aiduMEI/releases/tag/f0.9%2B%2B) retains the original code. See the [changelog](CHANGELOG.md).
 >
 > f0.9+ = code **f0.9.1** (on top of f0.9: **native Pi integration** — `before_agent_start` recall injection, durable `agent_settled` ingestion, session distillation and summary persistence; fresh-rerank verdicts use fused relevance). Pi users: see [integrations/pi/README.md](integrations/pi/README.md).
 >
@@ -276,7 +276,7 @@ python -m compileall ducky api_server.py mcp_server.py # compile check
 >
 > | Skip axis | Gated cases | Location |
 > |---|---:|---|
-> | Host Hermes source | 17 | `tests/test_hermes_plugin.py` + `tests/test_hermes_w7a_kwargs.py` |
+> | Host Hermes source | 19 | `tests/test_hermes_plugin.py` + `tests/test_hermes_w7a_kwargs.py` + `tests/test_hermes_w7f_host_compat.py` |
 > | git worktree | 1 | `tests/test_v20_brand_policy.py` |
 > | `scripts/backup_gate.sh` + POSIX shell | 8 | `tests/test_v19_4_1_backup_gate.py` |
 > | WAL POSIX real locks and directory fsync | 5 | POSIX tests in `tests/test_f03pp_wal_integrity.py` |

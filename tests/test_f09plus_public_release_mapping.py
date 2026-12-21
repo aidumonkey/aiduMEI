@@ -6,11 +6,11 @@ from ducky.version import FULL_VERSION, LINEAGE, PUBLIC_RELEASE_VERSION, SERVICE
 
 
 def test_maintenance_candidate_maps_to_f09plusplus_and_preserves_f09plus():
-    assert SERVICE_VERSION == "0.9.2"
-    assert FULL_VERSION == "f0.9.2"
+    assert SERVICE_VERSION == "0.9.3"
+    assert FULL_VERSION == "f0.9.3"
     assert PUBLIC_RELEASE_VERSION == "f0.9++"
     assert LINEAGE[0][:3] == (SERVICE_VERSION, "", PUBLIC_RELEASE_VERSION)
-    assert LINEAGE[1][:3] == ("0.9.1", "", "f0.9+")
+    assert LINEAGE[1][:3] == ("0.9.2", "", "f0.9++")
     root = Path(__file__).resolve().parents[1]
     for adapter in ("pi", "openchamber"):
         package = root / "integrations" / adapter / "package.json"
