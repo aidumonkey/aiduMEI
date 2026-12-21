@@ -272,7 +272,7 @@ python -m compileall ducky api_server.py mcp_server.py # 编译检查
 >
 > | 跳过轴 | 门控用例数 | 位点 |
 > |--------|-----------|------|
-> | 宿主 Hermes 源码 | 12 | `tests/test_hermes_plugin.py` 整份 |
+> | 宿主 Hermes 源码 | 17 | `tests/test_hermes_plugin.py` + `tests/test_hermes_w7a_kwargs.py` 整份 |
 > | git 工作区 | 1 | `tests/test_v20_brand_policy.py` |
 > | `scripts/backup_gate.sh` + POSIX shell | 8 | `tests/test_v19_4_1_backup_gate.py` 整份 |
 > | WAL POSIX 真实锁与目录 fsync | 5 | `tests/test_f03pp_wal_integrity.py` 的 POSIX 专项 |

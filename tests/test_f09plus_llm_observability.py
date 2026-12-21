@@ -8,8 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 import threading
-import time
-
+import time as _host_time   # 假网关 handler 用它做真 timeout；退避桩打在 lc._RETRY_SLEEP，不碰全局 time
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 import pytest
@@ -57,7 +56,7 @@ def gateway(monkeypatch):
                 queue = state.actions[payload["model"]]
                 action = queue.popleft() if queue else "ok"
             if action == "timeout":
-                time.sleep(0.15)
+                _host_time.sleep(0.15)
             status = action if isinstance(action, int) else 200
             message = {"content": "" if action in ("empty", "truncated") else "answer"}
             choice = {"message": message, "finish_reason": "stop"}
@@ -99,16 +98,27 @@ def gateway(monkeypatch):
 @pytest.mark.parametrize("action,reason", [
     (401, "http_401"), (502, "http_502"), ("timeout", "timeout"), ("empty", "empty_content"),
 ])
-def test_fallback_does_not_hide_primary_failure(gateway, action, reason, caplog, tmp_path):
-    gateway.actions["primary"].append(action)
+def test_fallback_does_not_hide_primary_failure(gateway, action, reason, caplog, tmp_path, monkeypatch):
+    # W1 契约：网络类失败（timeout）现在同模型重试 3 次后才换备胎。
+    # timeout 场景重试 3 次全部失败 → primary 共 4 次尝试、fallback 1 次；
+    # 其余场景（401/502/空响应）不属于网络类，契约不变：primary 1 次 + fallback 1 次。
+    # 假网关每个 action 只回一次，重试的 3 次也要配 timeout 动作；
+    # 退避桩打在 llm_client 模块属性 _RETRY_SLEEP 上（W1）：不动全局 time，
+    # 否则假网关 handler 的 0.15s 真 timeout 会被一起桩掉，重试就永远不发生。
+    monkeypatch.setattr(lc, "_RETRY_SLEEP", lambda *_a: None)
+    gateway.actions["primary"].extend([action] * (4 if reason == "timeout" else 1))
     assert lc.call_llm("synthetic prompt", timeout=0.04) == "answer"
     final = lc.llm_outcome_window(1)
     assert (final["ok"], final["failed"], final["total"]) == (1, 0, 1)
     stages = lc.llm_attempt_window(1)["by_stage"]
-    assert stages["primary"]["failed"] == stages["primary"][reason] == 1
-    assert stages["primary"]["success_rate"] == 0
+    if reason == "timeout":
+        assert stages["primary"]["failed"] == stages["primary"][reason] == 4
+        assert stages["primary"]["success_rate"] == 0
+        assert [row["model"] for row in gateway.seen] == ["primary"] * 4 + ["backup"]
+    else:
+        assert stages["primary"]["failed"] == stages["primary"][reason] == 1
+        assert [row["model"] for row in gateway.seen] == ["primary", "backup"]
     assert stages["fallback"]["ok"] == stages["fallback"]["sample_size"] == 1
-    assert [row["model"] for row in gateway.seen] == ["primary", "backup"]
     assert stages["primary"]["duration_ms_sum"] >= 0
     if reason == "timeout":
         assert stages["primary"]["duration_ms_sum"] >= 20

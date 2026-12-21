@@ -276,7 +276,7 @@ python -m compileall ducky api_server.py mcp_server.py # compile check
 >
 > | Skip axis | Gated cases | Location |
 > |---|---:|---|
-> | Host Hermes source | 12 | `tests/test_hermes_plugin.py` |
+> | Host Hermes source | 17 | `tests/test_hermes_plugin.py` + `tests/test_hermes_w7a_kwargs.py` |
 > | git worktree | 1 | `tests/test_v20_brand_policy.py` |
 > | `scripts/backup_gate.sh` + POSIX shell | 8 | `tests/test_v19_4_1_backup_gate.py` |
 > | WAL POSIX real locks and directory fsync | 5 | POSIX tests in `tests/test_f03pp_wal_integrity.py` |

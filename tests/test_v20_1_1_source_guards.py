@@ -301,6 +301,9 @@ _MIGRATION_LEDGER = {
     # f0.8+ 夜间归并（facts.db，CREATE IF NOT EXISTS，additive；只存 id/代码/计数，无正文）
     ("ducky/consolidate.py", "CREATE", "consolidation_links"),
     ("ducky/consolidate.py", "CREATE", "consolidation_runs"),
+    # W1(2026-12-21) 归并早停:consolidation_runs 补 aborted 列(ADD COLUMN,additive,
+    #      幂等 ensure_schema 按 PRAGMA 补列;只存 0/1 标志,无正文)
+    ("ducky/consolidate.py", "ALTER", "consolidation_runs"),
     # f0.7+「什么值得记」影子日志 write_policy.db(新库,全部 CREATE IF NOT EXISTS,additive;
     # verdicts 只存 id/哈希/标签,forget_rules 忘记规则,key_events 钥匙身份计数,meta 存 schema 版本)
     ("ducky/write_policy.py", "CREATE", "verdicts"), ("ducky/write_policy.py", "CREATE", "forget_rules"),
