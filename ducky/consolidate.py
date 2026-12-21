@@ -96,13 +96,17 @@ _DDL = (
         watermark_from INTEGER, watermark_to INTEGER,
         new_rows INTEGER DEFAULT 0, clusters INTEGER DEFAULT 0, llm_calls INTEGER DEFAULT 0,
         llm_failed INTEGER DEFAULT 0, links_duplicate INTEGER DEFAULT 0, links_changed INTEGER DEFAULT 0,
-        guard_skips INTEGER DEFAULT 0, pruned INTEGER DEFAULT 0, error TEXT)""",
+        guard_skips INTEGER DEFAULT 0, pruned INTEGER DEFAULT 0, error TEXT,
+        aborted INTEGER NOT NULL DEFAULT 0)""",
 )
 
 
 def ensure_schema(conn: sqlite3.Connection) -> None:
     for stmt in _DDL:
         conn.execute(stmt)
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(consolidation_runs)")}
+    if "aborted" not in columns:
+        conn.execute("ALTER TABLE consolidation_runs ADD COLUMN aborted INTEGER NOT NULL DEFAULT 0")
 
 
 def _now() -> str:
@@ -435,7 +439,7 @@ def run_scope(mconn: sqlite3.Connection, fconn: sqlite3.Connection, user_id: str
     wm_from = 0 if full else _watermark(fconn, user_id, bank_id, mode)
     rep = {"run_id": run_id, "user_id": user_id, "bank_id": bank_id, "mode": mode, "watermark_from": wm_from,
            "new_rows": 0, "clusters": 0, "llm_calls": 0, "llm_failed": 0, "links_duplicate": 0,
-           "links_changed": 0, "guard_skips": 0, "pruned": 0, "guard_reasons": {}}
+           "links_changed": 0, "guard_skips": 0, "pruned": 0, "guard_reasons": {}, "aborted": False}
     fconn.execute("INSERT INTO consolidation_runs (run_id,user_id,bank_id,mode,started_at,watermark_from)"
                   " VALUES (?,?,?,?,?,?)", (run_id, user_id, bank_id, mode, _now(), wm_from))
     fconn.commit()
@@ -470,13 +474,22 @@ def run_scope(mconn: sqlite3.Connection, fconn: sqlite3.Connection, user_id: str
             seeds = [pos[rows[i]["id"]] for i in new_idx if rows[i]["id"] in pos]
             clusters = build_clusters(live_rows, seeds, threshold=min_cosine())
             rep["clusters"] = len(clusters)
+            consecutive_failures = 0
             for cl in clusters:
                 members = [live_rows[k] for k in cl]
                 rep["llm_calls"] += 1
                 pairs = judge_cluster(members, llm)
                 if pairs is None:
                     rep["llm_failed"] += 1
+                    consecutive_failures += 1
+                    if consecutive_failures >= 5:
+                        rep["aborted"] = True
+                        rep["aborted_reason"] = "five_consecutive_llm_failures"
+                        logger.warning("consolidation aborted for %s/%s after five consecutive LLM failures",
+                                       user_id, bank_id)
+                        break
                     continue
+                consecutive_failures = 0
                 for old_id, new_id, rel in pairs:
                     old, new = by_id[old_id], by_id[new_id]
                     if rel == "duplicate":       # direction is ours: keep the direct / newer copy
@@ -510,12 +523,14 @@ def run_scope(mconn: sqlite3.Connection, fconn: sqlite3.Connection, user_id: str
                 rep["links_" + kind] += 1
                 if mode == "on":
                     _lineage(fconn, old_id, by_id[old_id]["content"], new_id)
+        if rep["aborted"]:
+            wm_to = wm_from
         rep["watermark_to"] = wm_to
         fconn.execute("UPDATE consolidation_runs SET finished_at=?, watermark_to=?, new_rows=?, clusters=?, "
-                      "llm_calls=?, llm_failed=?, links_duplicate=?, links_changed=?, guard_skips=?, pruned=? "
+                      "llm_calls=?, llm_failed=?, links_duplicate=?, links_changed=?, guard_skips=?, pruned=?, aborted=? "
                       "WHERE run_id=?", (_now(), wm_to, rep["new_rows"], rep["clusters"], rep["llm_calls"],
                                          rep["llm_failed"], rep["links_duplicate"], rep["links_changed"],
-                                         rep["guard_skips"], rep["pruned"], run_id))
+                                         rep["guard_skips"], rep["pruned"], int(rep["aborted"]), run_id))
         fconn.commit()
     except (sqlite3.Error, OSError, ValueError, TypeError, RuntimeError) as exc:
         fconn.rollback()
@@ -695,6 +710,22 @@ def consolidate_background_loop() -> None:
             logger.info("nightly consolidation: scopes=%d links=%d llm_calls=%d in %.0fs", len(reps),
                         sum(r.get("links_duplicate", 0) + r.get("links_changed", 0) for r in reps),
                         sum(r.get("llm_calls", 0) for r in reps), time.time() - t0)
+            attempts = 0
+            while any(r.get("aborted") for r in reps) and attempts < 3:
+                attempts += 1
+                logger.warning("nightly consolidation catch-up %d/3 scheduled in 1800s", attempts)
+                if not _shutdown_sleep(1800):
+                    return
+                try:
+                    reps = run_all()
+                    if any(r.get("aborted") for r in reps):
+                        logger.warning("nightly consolidation catch-up %d/3 still aborted", attempts)
+                except (sqlite3.Error, OSError, ValueError, TypeError, RuntimeError) as exc:
+                    logger.warning("nightly consolidation catch-up %d/3 error: %s", attempts,
+                                   type(exc).__name__)
+                    reps = [{"aborted": True}]
+            if attempts == 3 and any(r.get("aborted") for r in reps):
+                logger.warning("nightly consolidation catch-up exhausted after 3 attempts")
         except (sqlite3.Error, OSError, ValueError, TypeError, RuntimeError) as exc:
             logger.warning("nightly consolidation error: %s", type(exc).__name__)
         if not _shutdown_sleep(120):      # never twice in the same hour
