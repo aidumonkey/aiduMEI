@@ -17,6 +17,8 @@ import json
 import logging
 import os
 import pathlib
+import re
+import shutil
 import tempfile
 import threading
 import time
@@ -345,12 +347,33 @@ class AiduMEIProvider(MemoryProvider):
                        f"需要时用 aidumei_search 找回。")
             candidate = kept + [pointer]
             if len(ENTRY_DELIMITER.join(candidate)) < limit * (self._spill_ratio - 0.1):
+                self._backup_before_compact(path)
                 self._atomic_write(path, candidate)
                 logger.info("builtin %s compacted %d -> %d entries (aiduMEI holds the originals)",
                             path.name, len(entries), len(candidate))
                 return
             keep //= 2
         logger.warning("could not compact %s under watermark; leaving it as-is", path.name)
+
+    @staticmethod
+    def _backup_before_compact(path: pathlib.Path) -> pathlib.Path:
+        backup_dir = path.parent / "backups"
+        backup_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chmod(backup_dir, 0o700)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        backup = backup_dir / f"{path.name}.bak-{stamp}"
+        shutil.copyfile(path, backup)
+
+        pattern = re.compile(rf"^{re.escape(path.name)}\.bak-(\d{{8}}-\d{{6}})$")
+        backups = []
+        for candidate in backup_dir.iterdir():
+            match = pattern.fullmatch(candidate.name)
+            if match and candidate.is_file():
+                backups.append((match.group(1), candidate))
+        backups.sort(key=lambda item: item[0])
+        for _, old_backup in backups[:-7]:
+            old_backup.unlink()
+        return backup
 
     @staticmethod
     def _atomic_write(path: pathlib.Path, entries: list[str]) -> None:
