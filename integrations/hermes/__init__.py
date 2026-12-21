@@ -318,26 +318,22 @@ class AiduMEIProvider(MemoryProvider):
 
     def _spill_and_compact(self, path: pathlib.Path, target: str,
                            entries: list[str], limit: int) -> None:
-        # 1) copy every entry into aiduMEI first; abort on any failure (never compact un-backed data)
+        # 1) Require a durable receipt for every source entry before compacting.
         stamp = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+        unconfirmed = []
         for entry in entries:
             try:
-                self._add_memory(
+                receipt = self._add_memory(
                     f"[Hermes 内置记忆水位线搬运 · {target} · {stamp}] {entry}"[:8000],
                     {"source": "hermes-memory-spill", "target": target, "reason": "watermark"})
+                if not isinstance(receipt, dict) or receipt.get("write_outcome") != "stored":
+                    unconfirmed.append(entry[:120].replace("\n", " "))
             except Exception as exc:  # noqa: BLE001
-                logger.warning("aiduMEI spill failed; keeping builtin memory untouched: %s", exc)
-                return
-        # 2) verify the spill is searchable before rewriting (a direct search, not a guess)
-        try:
-            probe = self._request("POST", "/search", {
-                "query": entries[-1][:200], "user_id": self._user, "bank_id": self._bank,
-                "limit": 2, "caller_user_id": self._user}, timeout=20)
-            if not (probe.get("results") or probe.get("memories")):
-                logger.warning("aiduMEI spill not yet visible in search; skipping compaction this round")
-                return
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("aiduMEI spill verify failed; skipping compaction: %s", exc)
+                unconfirmed.append(entry[:120].replace("\n", " "))
+                logger.debug("aiduMEI spill write failed: %s", exc)
+        if unconfirmed:
+            logger.warning("aiduMEI spill receipts incomplete (%d/%d confirmed); keeping builtin memory untouched; unconfirmed=%s",
+                           len(entries) - len(unconfirmed), len(entries), unconfirmed)
             return
         # 3) compact: keep the most recent entries + exactly one pointer entry
         old_pointer = [e for e in entries if e.startswith(POINTER_PREFIX)]
