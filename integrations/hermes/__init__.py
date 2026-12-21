@@ -12,7 +12,6 @@
 
 from __future__ import annotations
 
-import fcntl
 import json
 import logging
 import os
@@ -25,9 +24,15 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from typing import Any, Optional
 
 from agent.memory_provider import MemoryProvider, RecallStatus, spawn_context_thread
+
+try:  # POSIX cross-process queue lock; keep plugin importable on Windows.
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX platform
+    fcntl = None
 
 logger = logging.getLogger("hermes.memory.aidumei")
 
@@ -59,8 +64,12 @@ class AiduMEIProvider(MemoryProvider):
         self._memory_limit = 2200
         self._user_limit = 1375
         self._last_recall: Optional[RecallStatus] = None
-        self._pending: list[tuple[str, str, str]] = []
+        self._pending: list[dict] = []
+        self._volatile_ids: set[str] = set()
         self._pending_lock = threading.Lock()
+        self._drain_lock = threading.Lock()
+        self._queue_path = pathlib.Path.home() / ".aidumei-hermes" / "write-queue.jsonl"
+        self._drain_file_lock = self._queue_path.with_suffix(".drain.lock")
         self._workers: list[threading.Thread] = []
         self._prefetch_cache: dict[str, str] = {}
         self._cache_lock = threading.Lock()
@@ -88,6 +97,8 @@ class AiduMEIProvider(MemoryProvider):
         self._key = _read_key(str(cfg.get("key_file") or os.environ.get("AIDUMEI_KEY_FILE") or DEFAULT_KEY_FILE))
         self._user = str(cfg.get("user_id") or DEFAULT_USER)
         self._bank = str(cfg.get("bank_id") or DEFAULT_BANK)
+        self._queue_path = pathlib.Path.home() / ".aidumei-hermes" / "write-queue.jsonl"
+        self._drain_file_lock = self._queue_path.with_suffix(".drain.lock")
         try:
             self._spill_ratio = float(cfg.get("spill_ratio") or DEFAULT_SPILL_RATIO)
         except (TypeError, ValueError):
@@ -99,6 +110,8 @@ class AiduMEIProvider(MemoryProvider):
                 self._user_limit = int(mem.get("user_char_limit", self._user_limit))
             except (TypeError, ValueError):
                 pass
+        self._restore_queue()
+        self._drain(time.time() + 90)
 
     def _load_cfg(self) -> dict:
         try:
@@ -227,10 +240,121 @@ class AiduMEIProvider(MemoryProvider):
         self._spawn("session_end", self._drain_worker)
 
     def _enqueue(self, text: str, kind: str, meta: dict) -> None:
+        item = {"id": uuid.uuid4().hex, "payload": json.loads(text), "kind": kind,
+                "meta": meta, "enqueued_at": time.time()}
         with self._pending_lock:
-            self._pending.append((text, kind, json.dumps(meta, ensure_ascii=False)))
+            self._pending.append(item)
+        try:
+            self._append_queue_item(item)
+        except OSError as exc:
+            with self._pending_lock:
+                self._volatile_ids.add(item["id"])
+            logger.warning("aiduMEI write queue persistence failed; keeping in memory: %s", exc)
+
+    def _append_queue_item(self, item: dict) -> None:
+        self._queue_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        try:
+            self._queue_path.parent.chmod(0o700)
+        except OSError:
+            pass
+        with self._queue_path.open("a+", encoding="utf-8") as queue:
+            fcntl.flock(queue.fileno(), fcntl.LOCK_EX)
+            queue.write(json.dumps(item, ensure_ascii=False) + "\n")
+            queue.flush()
+            os.fsync(queue.fileno())
+            fcntl.flock(queue.fileno(), fcntl.LOCK_UN)
+
+    def _restore_queue(self) -> None:
+        if not self._queue_path.exists():
+            return
+        try:
+            with self._queue_path.open("a+", encoding="utf-8") as queue:
+                fcntl.flock(queue.fileno(), fcntl.LOCK_EX)
+                queue.seek(0)
+                restored = []
+                for line_no, line in enumerate(queue, 1):
+                    try:
+                        item = json.loads(line)
+                        if not isinstance(item, dict) or not all(k in item for k in
+                                                                  ("id", "payload", "kind", "meta", "enqueued_at")):
+                            raise ValueError("missing fields")
+                        restored.append(item)
+                    except (json.JSONDecodeError, ValueError, TypeError) as exc:
+                        logger.warning("aiduMEI write queue line %d is corrupt; skipping: %s", line_no, exc)
+                queue.seek(0)
+                queue.truncate()
+                for item in restored:
+                    queue.write(json.dumps(item, ensure_ascii=False) + "\n")
+                queue.flush()
+                os.fsync(queue.fileno())
+                fcntl.flock(queue.fileno(), fcntl.LOCK_UN)
+            with self._pending_lock:
+                self._pending.extend(restored)
+                self._volatile_ids.difference_update(item["id"] for item in restored)
+        except OSError as exc:
+            logger.warning("aiduMEI write queue could not be loaded: %s", exc)
+
+    def _remove_queue_item(self, item_id: str) -> None:
+        try:
+            with self._queue_path.open("a+", encoding="utf-8") as queue:
+                fcntl.flock(queue.fileno(), fcntl.LOCK_EX)
+                queue.seek(0)
+                keep = []
+                for line in queue:
+                    try:
+                        if json.loads(line).get("id") != item_id:
+                            keep.append(line)
+                    except (json.JSONDecodeError, AttributeError):
+                        logger.warning("aiduMEI write queue contains corrupt line during cleanup; skipping")
+                queue.seek(0)
+                queue.truncate()
+                queue.writelines(keep)
+                queue.flush()
+                os.fsync(queue.fileno())
+                fcntl.flock(queue.fileno(), fcntl.LOCK_UN)
+        except OSError as exc:
+            logger.warning("aiduMEI write queue cleanup failed: %s", exc)
 
     def _drain(self, deadline: float) -> None:
+        if not self._drain_lock.acquire(blocking=False):
+            return
+        try:
+            self._drain_file_lock.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            with self._drain_file_lock.open("a", encoding="utf-8") as process_lock:
+                fcntl.flock(process_lock.fileno(), fcntl.LOCK_EX)
+                self._refresh_pending_from_disk()
+                self._drain_locked(deadline)
+                fcntl.flock(process_lock.fileno(), fcntl.LOCK_UN)
+        except OSError as exc:
+            logger.warning("aiduMEI write queue drain lock failed: %s", exc)
+        finally:
+            self._drain_lock.release()
+
+    def _refresh_pending_from_disk(self) -> None:
+        persisted = []
+        if self._queue_path.exists():
+            try:
+                with self._queue_path.open("a+", encoding="utf-8") as queue:
+                    fcntl.flock(queue.fileno(), fcntl.LOCK_EX)
+                    queue.seek(0)
+                    for line_no, line in enumerate(queue, 1):
+                        try:
+                            item = json.loads(line)
+                            if not isinstance(item, dict) or not all(k in item for k in
+                                                                      ("id", "payload", "kind", "meta", "enqueued_at")):
+                                raise ValueError("missing fields")
+                            persisted.append(item)
+                        except (json.JSONDecodeError, ValueError, TypeError) as exc:
+                            logger.warning("aiduMEI write queue line %d is corrupt; skipping: %s", line_no, exc)
+                    fcntl.flock(queue.fileno(), fcntl.LOCK_UN)
+            except OSError as exc:
+                logger.warning("aiduMEI write queue refresh failed: %s", exc)
+                return
+        with self._pending_lock:
+            volatile = [item for item in self._pending if item["id"] in self._volatile_ids]
+            self._pending[:] = persisted + volatile
+
+    def _drain_locked(self, deadline: float) -> None:
         while time.time() < deadline:
             with self._pending_lock:
                 if not self._pending:
@@ -238,25 +362,30 @@ class AiduMEIProvider(MemoryProvider):
                 item = self._pending[0]
             if not self._send_item(item):
                 return
+            self._remove_queue_item(item["id"])
             with self._pending_lock:
                 if self._pending and self._pending[0] is item:
                     self._pending.pop(0)
+                self._volatile_ids.discard(item["id"])
 
     def _send_item(self, item) -> bool:
-        text, kind, meta_raw = item
-        try:
-            payload = json.loads(text)
-            body = {
-                "messages": payload,
-                "user_id": self._user, "bank_id": self._bank,
-                "caller_user_id": self._user,
-                "metadata": {**json.loads(meta_raw), "kind": kind},
-            }
-            self._request("POST", "/add", body, timeout=120)
-            return True
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("aiduMEI write failed (will retry next drain): %s", exc)
-            return False
+        body = {"messages": item["payload"], "user_id": self._user, "bank_id": self._bank,
+                "caller_user_id": self._user, "metadata": {**item["meta"], "kind": item["kind"]}}
+        for attempt in range(2):
+            try:
+                self._request("POST", "/add", body, timeout=120)
+                return True
+            except urllib.error.HTTPError as exc:
+                logger.warning("aiduMEI write rejected with HTTP %s; retaining queue item", exc.code)
+                return False
+            except Exception as exc:  # noqa: BLE001
+                # A timeout may follow a committed write; one retry is the bounded
+                # ambiguity allowance and relies on the server's idempotency/dedup.
+                if attempt == 0:
+                    logger.warning("aiduMEI write result unknown; retrying once: %s", exc)
+                else:
+                    logger.debug("aiduMEI write failed (retained for next drain): %s", exc)
+        return False
 
     def _drain_worker(self) -> None:
         self._drain(time.time() + 90)
