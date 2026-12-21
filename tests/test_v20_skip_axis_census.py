@@ -68,7 +68,7 @@ _SKIP_MECHANISM = re.compile(
 _AXES = (
     {
         "key": "hermes_host",
-        "file": "test_hermes_plugin.py",
+        "files": ["test_hermes_plugin.py", "test_hermes_w7a_kwargs.py"],
         "scope": "file",
         "doc_zh": "宿主 Hermes 源码",
         "doc_en": "Host Hermes source",
