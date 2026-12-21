@@ -270,12 +270,22 @@ class AiduMEIProvider(MemoryProvider):
     # ---------- builtin memory watermark ----------
 
     def on_memory_write(self, action: str, target: str, content: str,
-                        metadata: Optional[dict[str, Any]] = None) -> None:
+                        metadata: Optional[dict[str, Any]] = None, **kwargs: Any) -> None:
+        # W7a（2026-12-21）：Hermes 1.0.8 起接口还会继续加参（如 future 扩展），
+        # 插件必须吃下未知关键字参数而不是抛错——抛错会让宿主的记忆写入回调断链。
+        unknown = sorted(kwargs)
+        if unknown:
+            logger.debug("on_memory_write 忽略未识别参数: %s", ", ".join(unknown))
         meta = {"source": "hermes-memory-write", "target": target, "action": action}
         if metadata:
             for k in ("previous_content",):
                 if metadata.get(k):
                     meta[k] = str(metadata[k])[:2000]
+            # 1.0.8 新增：metadata["scope_version"] 是目标文件提交后的内容版本号
+            # （见宿主 CommittedScopeVersions）。透传给 aiduMEI 便于后续按版本去重；
+            # 老调用方不带该字段，保持原行为。
+            if metadata.get("scope_version") is not None:
+                meta["scope_version"] = str(metadata["scope_version"])
         self._enqueue(json.dumps([
             {"role": "user", "content": f"[内置记忆 {target} {action}] {content}"[:8000]},
         ], ensure_ascii=False), "memory_write", meta)
