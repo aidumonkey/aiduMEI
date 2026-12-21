@@ -25,7 +25,7 @@ def test_call_llm_retries_same_model_with_schedule(monkeypatch, failure_count, e
         return "recovered", False
 
     monkeypatch.setattr(llm_client, "_completion_attempt", completion)
-    monkeypatch.setattr(llm_client.time, "sleep", sleeps.append)
+    monkeypatch.setattr(llm_client, "_RETRY_SLEEP", sleeps.append)
     assert llm_client.call_llm("prompt") == "recovered"
     assert calls == ["primary"] * (failure_count + 1)
     assert sleeps == expected_sleeps
@@ -41,7 +41,7 @@ def test_call_llm_tries_each_fallback_after_four_network_failures(monkeypatch):
         raise requests.Timeout("offline")
 
     monkeypatch.setattr(llm_client, "_completion_attempt", completion)
-    monkeypatch.setattr(llm_client.time, "sleep", sleeps.append)
+    monkeypatch.setattr(llm_client, "_RETRY_SLEEP", sleeps.append)
     assert llm_client.call_llm("prompt") is None
     assert calls == [m for m in ["primary", *chain] for _ in range(4)]
     assert sleeps == [2, 8, 30] * 3
