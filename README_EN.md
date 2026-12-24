@@ -2,6 +2,8 @@
   <img src="assets/aidumei-banner.webp" alt="aiduMEI · 爱嘟优忆思 — Memory + Engine + Insight" width="100%">
 </p>
 
+🌐 [中文](README.md)
+
 <!-- distribution-policy: github-source-only -->
 
 # aiduMEI · YouiSi — a long-term memory engine for AI agents

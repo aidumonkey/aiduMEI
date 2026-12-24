@@ -2,6 +2,8 @@
   <img src="assets/aidu-human-connection-20261113.png" alt="aidu 人机连接" width="100%">
 </p>
 
+🌐 [English](README_EN.md)
+
 <!-- distribution-policy: github-source-only -->
 
 # aiduMEI · 爱嘟优忆思——给 AI 智能体用的长期记忆引擎
