@@ -6,11 +6,13 @@
 
 <!-- distribution-policy: github-source-only -->
 
-# aiduMEI · YouiSi — a long-term memory engine for AI agents
+# aiduMEI — Memory Engine Insight
 
-aiduMEI is a **single-machine self-hosted** long-term memory service (Python / FastAPI, MIT licence). It runs on your own machine and hooks into AI hosts such as Claude Code, Codex CLI, Hermes, **DeepSeek Harness**, **OpenChamber** and **pi** through hooks or native extensions: before each turn it injects relevant memories into the model, after each turn it stores that turn, and when a session ends it distils one summary of "what this session was about". The host keeps short-term conversation state; aiduMEI keeps long-term memory. All data lives in a local data directory and can be backed up, deleted and restored.
+**aiduMEI** is a **general-purpose wisdom engine for AI agents** — a **single-machine self-hosted** long-term memory service (Python / FastAPI, MIT licence). Its name is three initials: **M**emory · **E**ngine · **I**nsight. In Chinese it is **爱嘟优忆思** — *优* (excellence) is relevance gating and true reranking; *忆* (memory) is three-track forgetting and dual timelines; *思* (insight) is cognitive governance: propose candidates, never fabricate facts. Chinese slogan: **不止于美** — *more than beautiful*.
 
-> The current public version is **f0.9+++** (package `0.9.4`, build `f0.9.4`). The `main` branch includes subsequent fixes for write confirmation and partial writes in Pi. The [release archive](https://gitlab.com/monkey2jack/aiduMEI/-/releases/f0.9%2B%2B%2B) retains the original code. See the [changelog](CHANGELOG.md).
+It runs on your own machine and hooks into AI hosts such as Claude Code, Codex CLI, Hermes, **DeepSeek Harness**, **OpenChamber** and **pi** through hooks or native extensions: before each turn it injects relevant memories into the model, after each turn it stores that turn, and when a session ends it distils one summary of "what this session was about". The host keeps short-term conversation state; aiduMEI keeps long-term memory. All data lives in a local data directory and can be backed up, deleted and restored.
+
+> The current public version is **f0.9+++** (package `0.9.5`, build `f0.9.5`). This is a maintenance update on f0.9+++ (brand-surface unification); the public label is unchanged and no new tag or release is cut. The [release archive](https://gitlab.com/monkey2jack/aiduMEI/-/releases/f0.9%2B%2B%2B) retains the code as published. See the [changelog](CHANGELOG.md).
 >
 > f0.9+ = code **f0.9.1** (on top of f0.9: **native Pi integration** — `before_agent_start` recall injection, durable `agent_settled` ingestion, session distillation and summary persistence; fresh-rerank verdicts use fused relevance). Pi users: see [integrations/pi/README.md](integrations/pi/README.md).
 >
@@ -22,7 +24,13 @@ aiduMEI is a **single-machine self-hosted** long-term memory service (Python / F
 >
 > f0.7+ = code **f0.7.4** (the four patches on top of f0.7, published together: the f0.7.1 audit fixes, the f0.7.2 "what is worth remembering" write policy and one key per agent, the f0.7.3 per-agent memory isolation, and the f0.7.4 per-identity drop-term exemption and salience identity stamps). Principle 7 of the write policy (secrets, IDs, signatures, whole raw copies) is enforced; the others run in shadow mode first — see [docs/WRITE_POLICY.md](docs/WRITE_POLICY.md). Previous public release: [f0.7+](https://gitlab.com/monkey2jack/aiduMEI/-/releases/f0.7%2B) (package `0.7.4`, 2026-11-02).
 
-## What changed in f0.9+++
+## What changed in f0.9.5 (f0.9+++ maintenance)
+
+- Brand surface unified: English name **aiduMEI — Memory Engine Insight** (the three initials), Chinese name **爱嘟优忆思**, slogan **不止于美**, positioning **a general-purpose wisdom engine for AI agents**; the incorrect romanised spelling of the Chinese name is gone from the English README — the Chinese name is 爱嘟优忆思, never a pinyin transliteration.
+- The README stays Chinese-first with English linked (a maintainer decision); both editions were re-edited so every claim maps to code or a test.
+- The server core (kernel, API, database, algorithms) and the Hermes plugin entry point are untouched; the public label stays `f0.9+++` with no new tag or release.
+
+## Previous release (f0.9+++ · 0.9.4)
 
 - Hermes plugin session isolation and W7 hardening deployed: `on_session_switch` clears prefetch caches and persists queued writes before a reset; prefetch cache keys are scoped per session with a 5-minute TTL.
 - Automatic recall passes `session_id` for server-side echo suppression and logs session prefixes plus cross-session hit counts to reduce cross-topic bleed.
@@ -367,5 +375,5 @@ aiduMEI/
 MIT — see [LICENSE](LICENSE).
 
 <p align="center">
-  <sub>aiduMEI · YouiSi (formerly aiduMEM / duMem, kept in historical versions and docs) ｜ Powered by monkey²</sub>
+  <sub>aiduMEI — Memory Engine Insight ｜ 爱嘟优忆思 (formerly aiduMEM / duMem, kept in historical versions and docs) ｜ Powered by monkey²</sub>
 </p>

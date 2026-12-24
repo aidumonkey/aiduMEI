@@ -8,6 +8,17 @@ ducky.version — aiduMEI 版本信息唯一真相源
 v20.4.1a 起不再双写（四方外审 Sonnet #4：version.py 曾长达 1693 行，
 实际变成第二份变更日志，与 CHANGELOG 互为腐化源）。
 
+v0.9.5 (f0.9+++ 维护 · 2026-12-24 · 品牌门面统一 + 版本小步升级)
+    用例总数 5193（pytest --collect-only 实测，本版未新增/删除用例）。
+    1. 品牌门面统一：中英文 README 统一为「aiduMEI — Memory Engine Insight」/
+       「aiduMEI · 爱嘟优忆思」；英文 README 残留的错误拼音音译已彻底清除（中文名是爱嘟优忆思，
+       不是拼音），补 slogan「不止于美」与定位「通用智能体智慧引擎」。
+    2. README 保持中文为主、英文为链接（维护者原则，不为上架改）；中英文均润色。
+    3. 版本：SERVICE_VERSION 0.9.5 / FULL_VERSION f0.9.5；公开版保持 f0.9+++ 不翻牌，
+       不打新 tag、不发 Release（Hermes 官方认证改造待上游 SDK 密钥接口就绪后再做）。
+    4. 服务端核心（ducky/、api_server.py、数据库与记忆算法）零改动；Hermes 插件入口与
+       密钥读取方式本版不动。
+
 v0.9.4 (f0.9+++ · 2026-12-24 · 防串台第一步 + 插件会话隔离与正式部署)
     用例总数 5186 → 5193（pytest --collect-only 实测）。
     1. 会话隔离（U1）：实现 on_session_switch(new_session_id, *, parent_session_id="", reset=False, rewound=False, **kwargs)，
@@ -866,8 +877,8 @@ from __future__ import annotations
 # ── f 世代版本规格（f0.1 起，2026-09-23）──────────────────────────────
 # SERVICE_VERSION is the PEP 440 package version. FULL_VERSION identifies the
 # running build. LINEAGE maps it to the public label used by this source tree.
-SERVICE_VERSION = "0.9.4"
-FULL_VERSION = "f0.9.4"
+SERVICE_VERSION = "0.9.5"
+FULL_VERSION = "f0.9.5"
 # f0.6 是「七路外审整改一次到位 + 两项半落地」版。2026-10-22 经维护者
 # 授权推大仓、打公开 Tag/Release，版本身份由「内部候选」翻转为「公开
 # 正式版」，PUBLIC_RELEASE_VERSION 同步升至 f0.6（与 FULL_VERSION 一致）。
@@ -925,6 +936,7 @@ ARCHITECTURE = "Production-Grade AI Wisdom & Long-Term Memory Engine with 3-Laye
 
 # 历史版本谱系（最新在前）
 LINEAGE = (
+    ("0.9.5", "", "f0.9+++", "f0.9.5（f0.9+++ 维护，公开版不翻牌）：品牌门面统一——中英文 README 统一为 aiduMEI — Memory Engine Insight / 爱嘟优忆思，清除英文 README 错误拼音音译，补 slogan「不止于美」与定位「通用智能体智慧引擎」；README 中文为主、英文为链接；服务端核心与 Hermes 插件入口零改动；Hermes 官方认证改造待上游 SDK 密钥接口就绪后再做 · 2026-12-24"),
     ("0.9.4", "", "f0.9+++", "f0.9.4（公开 f0.9+++，2026-12-24 维护者授权公开翻牌）：Hermes 插件防串台第一步与 W7 加固正式落地——on_session_switch 清缓存与重置先落盘、按会话缓存键与 5 分钟 TTL、自动注入带 session_id 回声抑制、recall_status 跟随最近 prefetch、日志会话前缀与 cross_session 计数；连同 0.9.3 的写队列 jsonl 落盘、压缩逐条回执校验与备份正式部署 · 2026-12-24"),
     ("0.9.3", "", "f0.9++", "f0.9.3（f0.9++ 维护）归并抗断网重试+早停补跑、Hermes 插件加固六项（写入 kwargs/scope_version、压缩逐条回执校验、压缩前 7 份时间戳备份、压缩锁同源验证、jsonl 落盘写队列、宿主兼容门禁）· 2026-12-22"),
     ("0.9.2", "", "f0.9++", "f0.9.2（f0.9++ 维护）全文编辑、召回降级提示、写入回执与 Pi 队列恢复 · 2026-12-15"),

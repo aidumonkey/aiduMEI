@@ -1,5 +1,14 @@
 # aiduMEI 版本演进史
 
+## v0.9.5 (f0.9+++ 维护 · 2026-12-24 · 品牌门面统一 + 版本小步升级)
+> 内部版本 0.9.4 → 0.9.5，公开版发行版号保持 **f0.9+++** 不翻牌（不打新 tag、不发 Release）；用例总数 5193（`pytest --collect-only` 实测，本版未新增或删除用例）。服务端核心与 Hermes 插件入口零改动。
+
+- **品牌门面统一**：英文名定为 **aiduMEI — Memory Engine Insight**（M·E·I 三个首字母：Memory / Engine / Insight），中文名 **爱嘟优忆思**，中文 slogan **不止于美**，定位 **通用智能体智慧引擎**。中英文 README 与 Hermes 插件 README 同步这套定义。
+- **清除错误音译**：英文 README 标题与页脚原写作拼音式转写，已彻底移除——中文名是「爱嘟优忆思」，不是拼音；「优 / 忆 / 思」三字分别对应相关性闸门与真重排、三轨遗忘与双时间轴、认知治理（只提候选、不造事实）。
+- **README 原则不变**：中文为主、英文以链接提供（`README.md` ↔ `README_EN.md` 互链）；中英文两份都做了润色，事实性表述与代码位置逐条对应，不新增未经证实的宣称。
+- **为什么不做 Hermes 官方认证改造**：官方 Catalog Rule 11 要求记忆插件通过 profile-scoped 的 `get_secret()` 读取密钥，而当前 Hermes 1.1.0 的 `validate --require-sdk` 拒绝插件导入 `agent.*`，且 memory provider 工厂未注入 secrets 读取器（上游 issue #174826 / PR #174857 尚在评审）。不降安全标准、不裸读环境变量，待上游 SDK 密钥接口就绪后再做整包适配。
+- **版本与谱系**：`SERVICE_VERSION` `0.9.5` / `FULL_VERSION` `f0.9.5` / `PUBLIC_RELEASE_VERSION` `f0.9+++`；`LINEAGE` 新增 0.9.5 行；`pyproject.toml`、`manifest.json`、OpenChamber 与 pi 的 `package.json` 同步 `0.9.5`。
+
 ## v0.9.4 (f0.9+++ · 2026-12-24 · 防串台第一步 + 插件会话隔离与正式部署)
 > 内部版本 0.9.3 → 0.9.4，公开版发行版号 f0.9++ → f0.9+++（维护者 2026-12-24 授权公开翻牌并打 tag / Release）；用例总数 5186 → 5193（pytest --collect-only 实测）。适配 Hermes 1.1.0。
 

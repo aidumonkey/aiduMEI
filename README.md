@@ -6,11 +6,13 @@
 
 <!-- distribution-policy: github-source-only -->
 
-# aiduMEI · 爱嘟优忆思——给 AI 智能体用的长期记忆引擎
+# aiduMEI · 爱嘟优忆思——通用智能体智慧引擎
+
+**aiduMEI — Memory Engine Insight**（M·E·I，三个首字母）。中文名 **爱嘟优忆思**——**优**，是相关性闸门与真重排；**忆**，是三轨遗忘与双时间轴；**思**，是认知治理，只提候选、不造事实。中文 slogan：**不止于美**。
 
 aiduMEI 是一个**单机自托管**的长期记忆服务（Python / FastAPI，MIT 许可）。它在你自己的机器上运行，通过钩子或原生扩展接到 Claude Code、Codex CLI、Hermes、**DeepSeek Harness**、**OpenChamber**、**pi** 等 AI 宿主：每轮对话前把相关记忆注入给模型，每轮对话后把这一轮存下来，会话结束时提炼一条「这一程」的精华。宿主管短期对话，aiduMEI 管长期记忆；数据全部落在本机数据目录，可备份、可删除、可恢复。
 
-> **当前公开版本 f0.9+++。** 包版本 `0.9.4`，代码标识 `f0.9.4`。[发布包](https://gitlab.com/monkey2jack/aiduMEI/-/releases/f0.9%2B%2B%2B)保留发布时的代码。发布后，`main` 补充了写入确认和 Pi 部分写入处理。详见[更新记录](CHANGELOG.md)。
+> **当前公开版本 f0.9+++。** 包版本 `0.9.5`，代码标识 `f0.9.5`。[发布包](https://gitlab.com/monkey2jack/aiduMEI/-/releases/f0.9%2B%2B%2B)保留发布时的代码。本次为 f0.9+++ 的维护升级（品牌门面统一），公开版号不翻牌、不打新 tag。详见[更新记录](CHANGELOG.md)。
 >
 > f0.9+ = 代码 **f0.9.1**（f0.9 之上：**新增 pi 原生扩展**——`before_agent_start` 召回注入、`agent_settled` 持久写入、会话萃取及摘要落库；fresh rerank verdict 改用融合分）。pi 用户接入指南见 [integrations/pi/README.md](integrations/pi/README.md)。
 >
@@ -18,7 +20,13 @@ aiduMEI 是一个**单机自托管**的长期记忆服务（Python / FastAPI，M
 >
 > 归并默认关闭；完整 20 题隔离 A/B 已完成。
 
-## 本版变化（f0.9+++）
+## 本版变化（f0.9.5 · f0.9+++ 维护）
+
+- 品牌门面统一：英文名 **aiduMEI — Memory Engine Insight**（M·E·I 三个首字母），中文名 **爱嘟优忆思**，slogan **不止于美**，定位 **通用智能体智慧引擎**；英文 README 里残留的错误拼音音译已彻底清除（中文名是「爱嘟优忆思」，不是拼音）。
+- README 保持中文为主、英文为链接（维护者原则）；中英文两份均做润色，事实与代码位置一一对应。
+- 服务端核心（记忆内核、API、数据库与算法）与 Hermes 插件入口零改动；公开版保持 `f0.9+++`，不打新 tag、不发 Release。
+
+## 上一版变化（f0.9+++ · 0.9.4）
 
 - Hermes 插件正式部署会话隔离与 W7 加固：支持 `on_session_switch` 切换会话清缓存（`reset=True` 先落盘写队列），预取缓存按会话隔离并带 5 分钟过期。
 - 自动注入携带 `session_id` 触发服务端回声抑制，日志附带会话前缀与跨会话来源条数，降低跨话题串台与缓存串台。
@@ -363,5 +371,5 @@ aiduMEI/
 MIT — 详见 [LICENSE](LICENSE)。
 
 <p align="center">
-  <sub>aiduMEI · 爱嘟优忆思（品牌演进 aiduMEM → aiduMEI，曾用名 aiduMEM / duMem 保留在历史版本与文档中）｜Powered by monkey²</sub>
+  <sub>aiduMEI — Memory Engine Insight ｜ 爱嘟优忆思（品牌演进 aiduMEM → aiduMEI，曾用名 aiduMEM / duMem 保留在历史版本与文档中）｜Powered by monkey²</sub>
 </p>

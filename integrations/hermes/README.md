@@ -1,5 +1,9 @@
 # aiduMEI Hermes 插件
 
+**aiduMEI — Memory Engine Insight ｜ 爱嘟优忆思 ｜ 不止于美 ｜ 通用智能体智慧引擎**
+
+🌐 [English](README_EN.md)
+
 此插件通过 Hermes 的 `MemoryProvider` 接口连接 aiduMEI，为会话提供记忆召回、写入和内置记忆水位线整理功能。
 
 ## 安装
@@ -30,3 +34,7 @@ memory:
 ## 依赖
 
 需要安装 Hermes，并由 Hermes 提供 `agent.memory_provider` 模块中的 `MemoryProvider` 接口、`RecallStatus` 和 `spawn_context_thread`。
+
+## 说明
+
+本目录是 aiduMEI 自用的 Hermes 适配器（读取本机 `key_file`）。面向 Hermes 官方插件目录上架的 SDK 版本（`hermes_sdk` 入口 + profile-scoped 密钥读取）在官方密钥接口就绪后单独适配，不在此版本内。
