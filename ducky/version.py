@@ -8,6 +8,24 @@ ducky.version — aiduMEI 版本信息唯一真相源
 v20.4.1a 起不再双写（四方外审 Sonnet #4：version.py 曾长达 1693 行，
 实际变成第二份变更日志，与 CHANGELOG 互为腐化源）。
 
+v0.10.0 (f0.10 维护 · 2026-12-24 · 公开翻牌 f0.10 + 品牌门面首发)
+    用例总数 5193 → 5193（pytest --collect-only 实测，本版未新增/删除用例）。
+    1. 发行版翻牌：公开版号 f0.9+++ → f0.10、公开 tag/Release f0.10（维护者 2026-12-24
+       授权），规格 f0.10.0；DDL 全链同步。
+    2. 品牌门面统一随版首发：英文名 aiduMEI - Memory Engine Insight（M·E·I 三个首字母），
+       中文名爱嘟优忆思（不是拼音），slogan「不止于美」，定位「通用智能体智慧引擎」，
+       「优／忆／思」三字对应相关性闸门与真重排、三轨遗忘与双时间轴、认知治理（只提候选、
+       不造事实）；中英文 README 与插件 README 双语互链。
+    3. 服务端核心业务逻辑（ducky/、api_server.py、数据库与记忆算法）零改动；Hermes 插件
+       入口与密钥读取方式不动；官方认证改造待上游 memory provider profile-scoped secrets
+       接口（issue #174826 / PR #174857）就绪后另行整包适配，不以裸读环境变量绕过。
+    4. 脱敏巡检：发布扫描净增硬命中 0（词表在仓库外，0600）。
+    5. 版本映射：SERVICE_VERSION 0.10.0 / FULL_VERSION f0.10.0 / PUBLIC_RELEASE_VERSION
+       f0.10；pyproject.toml、manifest.json、pi 与 OpenChamber package.json、LINEAGE 与
+       映射测试对齐。
+
+    详录见 CHANGELOG.md「## v0.10.0」段。
+
 v0.9.5 (f0.9+++ 维护 · 2026-12-24 · 品牌门面统一 + 版本小步升级)
     用例总数 5193 → 5193（pytest --collect-only 实测，本版未新增/删除用例）。
     1. 品牌定义：英文名 aiduMEI - Memory Engine Insight（M·E·I），中文名爱嘟优忆思，
@@ -881,8 +899,8 @@ from __future__ import annotations
 # ── f 世代版本规格（f0.1 起，2026-09-23）──────────────────────────────
 # SERVICE_VERSION is the PEP 440 package version. FULL_VERSION identifies the
 # running build. LINEAGE maps it to the public label used by this source tree.
-SERVICE_VERSION = "0.9.5"
-FULL_VERSION = "f0.9.5"
+SERVICE_VERSION = "0.10.0"
+FULL_VERSION = "f0.10.0"
 # f0.6 是「七路外审整改一次到位 + 两项半落地」版。2026-10-22 经维护者
 # 授权推大仓、打公开 Tag/Release，版本身份由「内部候选」翻转为「公开
 # 正式版」，PUBLIC_RELEASE_VERSION 同步升至 f0.6（与 FULL_VERSION 一致）。
@@ -926,7 +944,7 @@ FULL_VERSION = "f0.9.5"
 # f0.9（2026-11-19）：维护者授权公开翻牌——正式适配 OpenChamber（第五个一等宿主：OpenCode plugin
 # 召回注入 + sessionEvents service 写入 + 空闲萃取），代码 f0.9.0；大仓 Tag/Release 升至 f0.9，
 # PUBLIC_RELEASE_VERSION 同步；LINEAGE 0.9.0 行对外列记 f0.9，FULL_VERSION 保持 f0.9.0（/health 不变）。
-PUBLIC_RELEASE_VERSION = "f0.9+++"
+PUBLIC_RELEASE_VERSION = "f0.10"
 
 # v20 deliberately has no current mythological codename.  Keep the symbols as
 # ``None`` for old integrations that import them, but all public/runtime
@@ -940,6 +958,7 @@ ARCHITECTURE = "Production-Grade AI Wisdom & Long-Term Memory Engine with 3-Laye
 
 # 历史版本谱系（最新在前）
 LINEAGE = (
+    ("0.10.0", "", "f0.10", "f0.10.0（公开 f0.10，2026-12-24 维护者授权公开翻牌并打 tag/Release）：0.9.5 品牌门面统一之上翻牌 f0.10 首发——英文名 aiduMEI - Memory Engine Insight、中文名爱嘟优忆思、slogan 不止于美、定位通用智能体智慧引擎；服务端核心业务逻辑与 Hermes 插件入口零改动；官方认证改造待上游 profile-scoped secrets 接口（issue #174826 / PR #174857）就绪后另行适配 · 2026-12-24"),
     ("0.9.5", "", "f0.9+++", "f0.9.5（f0.9+++ 维护，公开版不翻牌）：品牌门面统一——中英文 README 统一为 aiduMEI - Memory Engine Insight / 爱嘟优忆思，清除英文 README 错误拼音音译，补 slogan「不止于美」与定位「通用智能体智慧引擎」；README 中文为主、英文为链接；服务端核心与 Hermes 插件入口零改动；Hermes 官方认证改造待上游 SDK 密钥接口就绪后再做 · 2026-12-24"),
     ("0.9.4", "", "f0.9+++", "f0.9.4（公开 f0.9+++，2026-12-24 维护者授权公开翻牌）：Hermes 插件防串台第一步与 W7 加固正式落地——on_session_switch 清缓存与重置先落盘、按会话缓存键与 5 分钟 TTL、自动注入带 session_id 回声抑制、recall_status 跟随最近 prefetch、日志会话前缀与 cross_session 计数；连同 0.9.3 的写队列 jsonl 落盘、压缩逐条回执校验与备份正式部署 · 2026-12-24"),
     ("0.9.3", "", "f0.9++", "f0.9.3（f0.9++ 维护）归并抗断网重试+早停补跑、Hermes 插件加固六项（写入 kwargs/scope_version、压缩逐条回执校验、压缩前 7 份时间戳备份、压缩锁同源验证、jsonl 落盘写队列、宿主兼容门禁）· 2026-12-22"),

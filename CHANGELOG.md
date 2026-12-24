@@ -1,5 +1,14 @@
 # aiduMEI 版本演进史
 
+## v0.10.0 (f0.10 维护 · 2026-12-24 · 公开翻牌 f0.10 + 品牌门面首发)
+> 内部版本 0.9.5 → 0.10.0，公开版发行版号 f0.9+++ → **f0.10**（维护者 2026-12-24 授权公开翻牌，打 tag / Release）；用例总数 5193 → 5193（`pytest --collect-only` 实测，本版未新增或删除用例）。服务端核心业务逻辑（`ducky/`、`api_server.py`、数据库与记忆算法）与 Hermes 插件入口零改动。
+
+- **发行版翻牌**：公开版号 `f0.9+++` → `f0.10`，规格 `f0.10.0`；发布包以 GitLab 主仓 tag `f0.10` 与 Release 为准，Gitee 同步镜像同 tag。
+- **品牌门面统一随版首发**：英文名定为 **aiduMEI - Memory Engine Insight**（M·E·I 三个首字母），中文名 **爱嘟优忆思**（不是拼音），中文 slogan **不止于美**，定位 **通用智能体智慧引擎**；「优／忆／思」分别对应相关性闸门与真重排、三轨遗忘与双时间轴、认知治理（只提候选、不造事实）。
+- **README 双语定型**：主 README 中文为主、英文以链接提供；插件 README 中文为主并新增英文版；全部陈述与代码位置一一对应，不新增未经证实的宣称。
+- **官方认证改造暂缓**：Hermes 官方 Catalog 的 memory provider profile-scoped secrets 接口尚未在 SDK 工厂路径可用（上游 issue #174826 / PR #174857 评审中）；不以裸读环境变量绕过，待接口就绪后整包适配。
+- **版本与谱系**：`SERVICE_VERSION` `0.10.0` / `FULL_VERSION` `f0.10.0` / `PUBLIC_RELEASE_VERSION` `f0.10`；`LINEAGE` 新增 0.10.0 行；`pyproject.toml`、`manifest.json`、OpenChamber 与 pi 的 `package.json` 同步 `0.10.0`。
+
 ## v0.9.5 (f0.9+++ 维护 · 2026-12-24 · 品牌门面统一 + 版本小步升级)
 > 内部版本 0.9.4 → 0.9.5，公开版发行版号保持 **f0.9+++** 不翻牌（不打新 tag、不发 Release）；用例总数 5193 → 5193（`pytest --collect-only` 实测，本版未新增或删除用例）。服务端核心业务逻辑与 Hermes 插件入口零改动。
 

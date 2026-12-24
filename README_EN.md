@@ -12,7 +12,7 @@
 
 It runs on your own machine and hooks into AI hosts such as Claude Code, Codex CLI, Hermes, **DeepSeek Harness**, **OpenChamber** and **pi** through hooks or native extensions: before each turn it injects relevant memories into the model, after each turn it stores that turn, and when a session ends it distils one summary of "what this session was about". The host keeps short-term conversation state; aiduMEI keeps long-term memory. All data lives in a local data directory and can be backed up, deleted and restored.
 
-> The current public version is **f0.9+++** (package `0.9.5`, build `f0.9.5`). This is a maintenance update on f0.9+++ (brand-surface unification); the public label is unchanged and no new tag or release is cut. The [release archive](https://gitlab.com/monkey2jack/aiduMEI/-/releases/f0.9%2B%2B%2B) retains the code as published. See the [changelog](CHANGELOG.md).
+> The current public version is **f0.10** (package `0.10.0`, build `f0.10.0`). This is the public roll-over: the brand surface accompanies the release. The previous public release was [f0.9+++](https://gitlab.com/monkey2jack/aiduMEI/-/releases/f0.9%2B%2B%2B) (package `0.9.5`, build `f0.9.5`, 2026-12-24). The [release archive](https://gitlab.com/monkey2jack/aiduMEI/-/releases/f0.10) retains the code as published. See the [changelog](CHANGELOG.md).
 >
 > f0.9+ = code **f0.9.1** (on top of f0.9: **native Pi integration** — `before_agent_start` recall injection, durable `agent_settled` ingestion, session distillation and summary persistence; fresh-rerank verdicts use fused relevance). Pi users: see [integrations/pi/README.md](integrations/pi/README.md).
 >
@@ -24,19 +24,27 @@ It runs on your own machine and hooks into AI hosts such as Claude Code, Codex C
 >
 > f0.7+ = code **f0.7.4** (the four patches on top of f0.7, published together: the f0.7.1 audit fixes, the f0.7.2 "what is worth remembering" write policy and one key per agent, the f0.7.3 per-agent memory isolation, and the f0.7.4 per-identity drop-term exemption and salience identity stamps). Principle 7 of the write policy (secrets, IDs, signatures, whole raw copies) is enforced; the others run in shadow mode first — see [docs/WRITE_POLICY.md](docs/WRITE_POLICY.md). Previous public release: [f0.7+](https://gitlab.com/monkey2jack/aiduMEI/-/releases/f0.7%2B) (package `0.7.4`, 2026-11-02).
 
-## What changed in f0.9.5 (f0.9+++ maintenance)
+## What changed in f0.10 (0.10.0)
+
+- Public roll-over: the release label goes from `f0.9+++` to **`f0.10`**, the package version from `0.9.5` to `0.10.0`; the release archive is the primary-repo tag `f0.10` and its Release, mirrored to Gitee with the same tag.
+- Brand surface ships with the release: English name **aiduMEI - Memory Engine Insight** (the three initials), Chinese name **爱嘟优忆思** (never a pinyin transliteration), slogan **不止于美**, positioning **a general-purpose wisdom engine for AI agents**.
+- Bilingual README finalised: Chinese-first with English linked; the Hermes plugin README is Chinese-first with a new English edition; every claim maps to code or a test.
+- Catalog adaptation deferred: pending the upstream memory provider profile-scoped secrets interface (issue #174826 / PR #174857); no raw `os.environ` shortcut.
+- The server core (kernel, API, database, algorithms) and the Hermes plugin entry point are untouched; the release scan shows zero new hard-sensitive hits.
+
+## Previous release (f0.9.5 · f0.9+++ maintenance)
 
 - Brand surface unified: English name **aiduMEI - Memory Engine Insight** (the three initials), Chinese name **爱嘟优忆思**, slogan **不止于美**, positioning **a general-purpose wisdom engine for AI agents**; the incorrect romanised spelling of the Chinese name is gone from the English README — the Chinese name is 爱嘟优忆思, never a pinyin transliteration.
 - The README stays Chinese-first with English linked (a maintainer decision); both editions were re-edited so every claim maps to code or a test.
 - The server core (kernel, API, database, algorithms) and the Hermes plugin entry point are untouched; the public label stays `f0.9+++` with no new tag or release.
 
-## Previous release (f0.9+++ · 0.9.4)
+## Previous public release (f0.9+++ · 0.9.4)
 
 - Hermes plugin session isolation and W7 hardening deployed: `on_session_switch` clears prefetch caches and persists queued writes before a reset; prefetch cache keys are scoped per session with a 5-minute TTL.
 - Automatic recall passes `session_id` for server-side echo suppression and logs session prefixes plus cross-session hit counts to reduce cross-topic bleed.
 - Public release label bumped to `f0.9+++` (internal `0.9.4` / `f0.9.4`), compatible with Hermes 1.1.0.
 
-## Previous public release (f0.9++)
+## Earlier version (f0.9++)
 
 - The editor loads the entire memory and shows a diff before saving. If someone else changed it, reload the latest text before saving.
 - Pi distinguishes a degraded search from an empty result and reports whether a write was stored, deferred or rejected.

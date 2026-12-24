@@ -1,6 +1,6 @@
 {
   "name": "@monkey2jack/aidumei-openchamber",
-  "version": "0.9.5",
+  "version": "0.10.0",
   "description": "aiduMEI memory bridge for OpenChamber (OpenCode workspace)",
   "type": "module",
   "openchamber": {
