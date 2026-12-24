@@ -8,11 +8,11 @@
 
 aiduMEI 是一个**单机自托管**的长期记忆服务（Python / FastAPI，MIT 许可）。它在你自己的机器上运行，通过钩子或原生扩展接到 Claude Code、Codex CLI、Hermes、**DeepSeek Harness**、**OpenChamber**、**pi** 等 AI 宿主：每轮对话前把相关记忆注入给模型，每轮对话后把这一轮存下来，会话结束时提炼一条「这一程」的精华。宿主管短期对话，aiduMEI 管长期记忆；数据全部落在本机数据目录，可备份、可删除、可恢复。
 
-> **当前公开版本 f0.9+++。** 包版本 `0.9.4`，代码标识 `f0.9.4`。[发布包](https://gitee.com/monkey2jack/aiduMEI/releases/tag/f0.9%2B%2B%2B)保留发布时的代码。发布后，`main` 补充了写入确认和 Pi 部分写入处理。详见[更新记录](CHANGELOG.md)。
+> **当前公开版本 f0.9+++。** 包版本 `0.9.4`，代码标识 `f0.9.4`。[发布包](https://gitlab.com/monkey2jack/aiduMEI/-/releases/f0.9%2B%2B%2B)保留发布时的代码。发布后，`main` 补充了写入确认和 Pi 部分写入处理。详见[更新记录](CHANGELOG.md)。
 >
 > f0.9+ = 代码 **f0.9.1**（f0.9 之上：**新增 pi 原生扩展**——`before_agent_start` 召回注入、`agent_settled` 持久写入、会话萃取及摘要落库；fresh rerank verdict 改用融合分）。pi 用户接入指南见 [integrations/pi/README.md](integrations/pi/README.md)。
 >
-> f0.8++ = 代码 **f0.8.3**（f0.8+ 之上：DeepSeek Harness 原生接入——Windows/Linux/macOS 三平台原生插件、stdio MCP、持久 outbox 写入与空闲萃取，Windows 真机全链路验收 + 故障注入 PASS；含 DSH 工作区白名单 8.3 短文件名修复与 mutation_journal Windows 首启动兼容修复）。DSH 用户接入指南见 [integrations/dsh/README.md](integrations/dsh/README.md)。上一个公开版本 [f0.8++](https://gitee.com/monkey2jack/aiduMEI/releases/tag/f0.8%2B%2B)（包 `0.8.3`，2026-11-18）。
+> f0.8++ = 代码 **f0.8.3**（f0.8+ 之上：DeepSeek Harness 原生接入——Windows/Linux/macOS 三平台原生插件、stdio MCP、持久 outbox 写入与空闲萃取，Windows 真机全链路验收 + 故障注入 PASS；含 DSH 工作区白名单 8.3 短文件名修复与 mutation_journal Windows 首启动兼容修复）。DSH 用户接入指南见 [integrations/dsh/README.md](integrations/dsh/README.md)。上一个公开版本 [f0.8++](https://gitlab.com/monkey2jack/aiduMEI/-/releases/f0.8%2B%2B)（包 `0.8.3`，2026-11-18）。
 >
 > 归并默认关闭；完整 20 题隔离 A/B 已完成。
 
@@ -86,7 +86,7 @@ f0.7 是一次底座更换：记忆内核从 mem0 换成自研的 **native 单�
 
 把这句话发给你的 AI Agent：
 
-> 你现在是部署工程师。请按 <https://gitee.com/monkey2jack/aiduMEI> 的 `prompts/install.txt` 全文（14 行正典）在我这台机器上部署 aiduMEI，每步自己验证，不许假装成功。
+> 你现在是部署工程师。请按 <https://gitlab.com/monkey2jack/aiduMEI> 的 `prompts/install.txt` 全文（14 行正典）在我这台机器上部署 aiduMEI，每步自己验证，不许假装成功。
 
 正典带它走完：环境检查 → 装依赖 → 选挡位 → 配 Key（向你索要，不编造）→ 起服务 → 真实写入/召回验证 → `connect_host.py` 接宿主 → 装定时任务与首次备份 → 出报告。Agent 侧的完整说明在 [🤖 Agent Guide](AGENTS.md)。
 
@@ -95,7 +95,7 @@ f0.7 是一次底座更换：记忆内核从 mem0 换成自研的 **native 单�
 需要 Python 3.10–3.12（推荐 3.12）。
 
 ```bash
-git clone https://gitee.com/monkey2jack/aiduMEI.git && cd aiduMEI
+git clone https://gitlab.com/monkey2jack/aiduMEI.git && cd aiduMEI
 python3.12 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 cp mem0_config_local.json.example mem0_config_local.json   # 模型配置：填 LLM 与 Embedding 的地址和 Key（本地档可不填）
