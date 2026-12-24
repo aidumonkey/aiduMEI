@@ -8,7 +8,7 @@
 
 # aiduMEI · 爱嘟优忆思——通用智能体智慧引擎
 
-**aiduMEI — Memory Engine Insight**（M·E·I，三个首字母）。中文名 **爱嘟优忆思**——**优**，是相关性闸门与真重排；**忆**，是三轨遗忘与双时间轴；**思**，是认知治理，只提候选、不造事实。中文 slogan：**不止于美**。
+**aiduMEI - Memory Engine Insight**（M·E·I，三个首字母）。中文名 **爱嘟优忆思**——**优**，是相关性闸门与真重排；**忆**，是三轨遗忘与双时间轴；**思**，是认知治理，只提候选、不造事实。中文 slogan：**不止于美**。
 
 aiduMEI 是一个**单机自托管**的长期记忆服务（Python / FastAPI，MIT 许可）。它在你自己的机器上运行，通过钩子或原生扩展接到 Claude Code、Codex CLI、Hermes、**DeepSeek Harness**、**OpenChamber**、**pi** 等 AI 宿主：每轮对话前把相关记忆注入给模型，每轮对话后把这一轮存下来，会话结束时提炼一条「这一程」的精华。宿主管短期对话，aiduMEI 管长期记忆；数据全部落在本机数据目录，可备份、可删除、可恢复。
 
@@ -22,7 +22,7 @@ aiduMEI 是一个**单机自托管**的长期记忆服务（Python / FastAPI，M
 
 ## 本版变化（f0.9.5 · f0.9+++ 维护）
 
-- 品牌门面统一：英文名 **aiduMEI — Memory Engine Insight**（M·E·I 三个首字母），中文名 **爱嘟优忆思**，slogan **不止于美**，定位 **通用智能体智慧引擎**；英文 README 里残留的错误拼音音译已彻底清除（中文名是「爱嘟优忆思」，不是拼音）。
+- 品牌门面统一：英文名 **aiduMEI - Memory Engine Insight**（M·E·I 三个首字母），中文名 **爱嘟优忆思**，slogan **不止于美**，定位 **通用智能体智慧引擎**；英文 README 里残留的错误拼音音译已彻底清除（中文名是「爱嘟优忆思」，不是拼音）。
 - README 保持中文为主、英文为链接（维护者原则）；中英文两份均做润色，事实与代码位置一一对应。
 - 服务端核心（记忆内核、API、数据库与算法）与 Hermes 插件入口零改动；公开版保持 `f0.9+++`，不打新 tag、不发 Release。
 
@@ -371,5 +371,5 @@ aiduMEI/
 MIT — 详见 [LICENSE](LICENSE)。
 
 <p align="center">
-  <sub>aiduMEI — Memory Engine Insight ｜ 爱嘟优忆思（品牌演进 aiduMEM → aiduMEI，曾用名 aiduMEM / duMem 保留在历史版本与文档中）｜Powered by monkey²</sub>
+  <sub>aiduMEI - Memory Engine Insight ｜ 爱嘟优忆思（品牌演进 aiduMEM → aiduMEI，曾用名 aiduMEM / duMem 保留在历史版本与文档中）｜Powered by monkey²</sub>
 </p>

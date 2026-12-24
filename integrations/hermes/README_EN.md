@@ -1,6 +1,6 @@
 # aiduMEI Hermes plugin
 
-**aiduMEI — Memory Engine Insight ｜ 爱嘟优忆思 ｜ 不止于美 ｜ a general-purpose wisdom engine for AI agents**
+**aiduMEI - Memory Engine Insight ｜ 爱嘟优忆思 ｜ 不止于美 ｜ a general-purpose wisdom engine for AI agents**
 
 🌐 [中文](README.md)
 

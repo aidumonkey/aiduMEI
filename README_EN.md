@@ -6,7 +6,7 @@
 
 <!-- distribution-policy: github-source-only -->
 
-# aiduMEI — Memory Engine Insight
+# aiduMEI - Memory Engine Insight
 
 **aiduMEI** is a **general-purpose wisdom engine for AI agents** — a **single-machine self-hosted** long-term memory service (Python / FastAPI, MIT licence). Its name is three initials: **M**emory · **E**ngine · **I**nsight. In Chinese it is **爱嘟优忆思** — *优* (excellence) is relevance gating and true reranking; *忆* (memory) is three-track forgetting and dual timelines; *思* (insight) is cognitive governance: propose candidates, never fabricate facts. Chinese slogan: **不止于美** — *more than beautiful*.
 
@@ -26,7 +26,7 @@ It runs on your own machine and hooks into AI hosts such as Claude Code, Codex C
 
 ## What changed in f0.9.5 (f0.9+++ maintenance)
 
-- Brand surface unified: English name **aiduMEI — Memory Engine Insight** (the three initials), Chinese name **爱嘟优忆思**, slogan **不止于美**, positioning **a general-purpose wisdom engine for AI agents**; the incorrect romanised spelling of the Chinese name is gone from the English README — the Chinese name is 爱嘟优忆思, never a pinyin transliteration.
+- Brand surface unified: English name **aiduMEI - Memory Engine Insight** (the three initials), Chinese name **爱嘟优忆思**, slogan **不止于美**, positioning **a general-purpose wisdom engine for AI agents**; the incorrect romanised spelling of the Chinese name is gone from the English README — the Chinese name is 爱嘟优忆思, never a pinyin transliteration.
 - The README stays Chinese-first with English linked (a maintainer decision); both editions were re-edited so every claim maps to code or a test.
 - The server core (kernel, API, database, algorithms) and the Hermes plugin entry point are untouched; the public label stays `f0.9+++` with no new tag or release.
 
@@ -375,5 +375,5 @@ aiduMEI/
 MIT — see [LICENSE](LICENSE).
 
 <p align="center">
-  <sub>aiduMEI — Memory Engine Insight ｜ 爱嘟优忆思 (formerly aiduMEM / duMem, kept in historical versions and docs) ｜ Powered by monkey²</sub>
+  <sub>aiduMEI - Memory Engine Insight ｜ 爱嘟优忆思 (formerly aiduMEM / duMem, kept in historical versions and docs) ｜ Powered by monkey²</sub>
 </p>

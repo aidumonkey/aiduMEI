@@ -1,6 +1,6 @@
 # aiduMEI Hermes 插件
 
-**aiduMEI — Memory Engine Insight ｜ 爱嘟优忆思 ｜ 不止于美 ｜ 通用智能体智慧引擎**
+**aiduMEI - Memory Engine Insight ｜ 爱嘟优忆思 ｜ 不止于美 ｜ 通用智能体智慧引擎**
 
 🌐 [English](README_EN.md)
 
