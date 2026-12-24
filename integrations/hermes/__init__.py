@@ -63,7 +63,8 @@ class AiduMEIProvider(MemoryProvider):
         self._spill_ratio = DEFAULT_SPILL_RATIO
         self._memory_limit = 2200
         self._user_limit = 1375
-        self._last_recall: Optional[RecallStatus] = None
+        self._last_recall_by_session: dict[str, Optional[RecallStatus]] = {}
+        self._active_recall_session = ""
         self._pending: list[dict] = []
         self._volatile_ids: set[str] = set()
         self._pending_lock = threading.Lock()
@@ -71,7 +72,7 @@ class AiduMEIProvider(MemoryProvider):
         self._queue_path = pathlib.Path.home() / ".aidumei-hermes" / "write-queue.jsonl"
         self._drain_file_lock = self._queue_path.with_suffix(".drain.lock")
         self._workers: list[threading.Thread] = []
-        self._prefetch_cache: dict[str, str] = {}
+        self._prefetch_cache: dict[tuple[str, str], tuple[str, int, float, int]] = {}
         self._cache_lock = threading.Lock()
 
     # ---------- identity ----------
@@ -91,6 +92,7 @@ class AiduMEIProvider(MemoryProvider):
 
     def initialize(self, session_id: str, **kwargs) -> None:
         self._session_id = session_id or ""
+        self._active_recall_session = self._session_id
         self._hermes_home = str(kwargs.get("hermes_home") or "")
         cfg = self._load_cfg()
         self._base_url = str(cfg.get("base_url") or os.environ.get("AIDUMEI_BASE_URL") or DEFAULT_BASE_URL).rstrip("/")
@@ -112,6 +114,34 @@ class AiduMEIProvider(MemoryProvider):
                 pass
         self._restore_queue()
         self._drain(time.time() + 90)
+
+    @property
+    def _last_recall(self) -> Optional[RecallStatus]:
+        return self._last_recall_by_session.get(self._active_recall_session)
+
+    @_last_recall.setter
+    def _last_recall(self, value: Optional[RecallStatus]) -> None:
+        self._last_recall_by_session[self._active_recall_session] = value
+
+    def on_session_switch(self, new_session_id: str, *, parent_session_id: str = "",
+                          reset: bool = False, rewound: bool = False, **kwargs: Any) -> None:
+        # Persist only items whose initial queue append failed; durable entries are already on disk.
+        if reset:
+            try:
+                with self._pending_lock:
+                    pending = [item for item in self._pending if item["id"] in self._volatile_ids]
+                    for item in pending:
+                        self._append_queue_item(item)
+                        self._volatile_ids.discard(item["id"])
+            except OSError as exc:
+                logger.warning("aiduMEI write queue persistence failed during session reset: %s", exc)
+        previous_session_id = self._active_recall_session
+        self._session_id = new_session_id or ""
+        self._active_recall_session = self._session_id
+        with self._cache_lock:
+            self._prefetch_cache.clear()
+            self._last_recall_by_session.pop(previous_session_id, None)
+            self._last_recall_by_session.pop(self._active_recall_session, None)
 
     def _load_cfg(self) -> dict:
         try:
@@ -179,18 +209,25 @@ class AiduMEIProvider(MemoryProvider):
     def prefetch(self, query: str, *, session_id: str = "") -> str:
         if not query or not query.strip():
             return ""
-        key = query.strip()[:500]
+        effective_session_id = session_id or self._session_id or ""
+        key = (effective_session_id, query.strip()[:500])
+        now = time.time()
         with self._cache_lock:
             cached = self._prefetch_cache.get(key)
-        if cached is not None:
-            hits = cached.count("\n- ") + (1 if cached else 0)
-            self._last_recall = RecallStatus(provider_label="aiduMEI", count=hits)
-            logger.info("aiduMEI recall source=auto-inject hits=%d cached=1", hits)
-            return cached
+            if cached is not None and now - cached[2] < 300:
+                # Already holding self._cache_lock (non-reentrant Lock): update directly.
+                out, count, _, cross_count = cached
+                self._active_recall_session = effective_session_id
+                self._last_recall_by_session[effective_session_id] = RecallStatus(provider_label="aiduMEI", count=count)
+                sid8 = effective_session_id[:8] or "-"
+                logger.info("aiduMEI recall source=auto-inject hits=%d cached=1 session=%s cross_session=%d", count, sid8, cross_count)
+                return out
+            if cached is not None:
+                del self._prefetch_cache[key]
         try:
             res = self._request("POST", "/search", {
                 "query": query[:2000], "user_id": self._user, "bank_id": self._bank,
-                "limit": 5, "caller_user_id": self._user,
+                "limit": 5, "caller_user_id": self._user, "session_id": effective_session_id,
             }, timeout=20)
             hits = res.get("results") or res.get("memories") or []
             lines = []
@@ -202,20 +239,30 @@ class AiduMEIProvider(MemoryProvider):
                     text = text[:400] + "…"
                 lines.append("- " + text.replace("\n", " "))
             out = ("aiduMEI 召回：\n" + "\n".join(lines)) if lines else ""
+            cross_count = 0
+            for hit in hits[:5]:
+                metadata = hit.get("metadata")
+                hit_session = hit.get("session_id") or (metadata.get("session_id") if isinstance(metadata, dict) else "")
+                if hit_session and hit_session != effective_session_id:
+                    cross_count += 1
             with self._cache_lock:
                 if len(self._prefetch_cache) > 64:
                     self._prefetch_cache.clear()
-                self._prefetch_cache[key] = out
-            self._last_recall = RecallStatus(provider_label="aiduMEI", count=len(lines))
-            logger.info("aiduMEI recall source=auto-inject hits=%d", len(lines))
+                self._prefetch_cache[key] = (out, len(lines), time.time(), cross_count)
+                self._active_recall_session = effective_session_id
+                self._last_recall_by_session[effective_session_id] = RecallStatus(provider_label="aiduMEI", count=len(lines))
+            sid8 = effective_session_id[:8] or "-"
+            logger.info("aiduMEI recall source=auto-inject hits=%d session=%s cross_session=%d", len(lines), sid8, cross_count)
             return out
         except Exception as exc:  # noqa: BLE001
             logger.debug("aiduMEI prefetch failed: %s", exc)
-            self._last_recall = None
+            with self._cache_lock:
+                self._last_recall_by_session[effective_session_id] = None
             return ""
 
     def recall_status(self) -> Optional[RecallStatus]:
-        return self._last_recall
+        # The host calls this immediately after prefetch_all; use its current active session.
+        return self._last_recall_by_session.get(self._active_recall_session)
 
     def queue_prefetch(self, query: str, *, session_id: str = "") -> None:
         if not query:
