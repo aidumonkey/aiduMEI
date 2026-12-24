@@ -8,6 +8,16 @@ ducky.version — aiduMEI 版本信息唯一真相源
 v20.4.1a 起不再双写（四方外审 Sonnet #4：version.py 曾长达 1693 行，
 实际变成第二份变更日志，与 CHANGELOG 互为腐化源）。
 
+v0.9.4 (f0.9+++ · 2026-12-24 · 防串台第一步 + 插件会话隔离与正式部署)
+    用例总数 5186 → 5193（pytest --collect-only 实测）。
+    1. 会话隔离（U1）：实现 on_session_switch(new_session_id, *, parent_session_id="", reset=False, rewound=False, **kwargs)，
+       切换时更新会话、清空预取缓存与旧会话召回状态；reset=True 先把尚未落盘的写队列项持久化再切换。
+    2. 预取缓存隔离：缓存键改为 (session_id, query)，5 分钟 TTL；缓存命中返回的 RecallStatus.count 与首次完全一致（修正旧缓存字符串计数偏差）。
+    3. 回声抑制与按会话 recall_status：/search 请求带 session_id 启用服务端本会话回声抑制；recall_status 跟随刚完成的 prefetch 会话。
+    4. 日志可观测：自动注入日志追加 session=<前8位> 与 cross_session=<跨会话来源条数>（不记内容），缓存行保留 cached=1 供巡检分类。
+    5. 正式部署 W7 加固与锁版适配：随本版正式部署进 Hermes 的插件包含 0.9.3 的 W7 写队列落盘、压缩前备份、**kwargs 加固；
+       维护者 2026-12-24 授权内部版本 0.9.4、公开版翻牌 f0.9+++（打 tag f0.9+++ 并发布 Release，Hermes 1.1.0 兼容）。
+
 v0.9.3 (f0.9++ 维护 · 2026-12-22 · 归并抗断网 + Hermes 插件加固六项)
     用例总数 5125 → 5186（pytest --collect-only 实测）。
     1. 归并抗断网（W1）：call_llm 网络类异常同模型 2s/8s/30s 重试 3 次再换备胎；归并连续 5 簇失败提前中止
@@ -856,8 +866,8 @@ from __future__ import annotations
 # ── f 世代版本规格（f0.1 起，2026-09-23）──────────────────────────────
 # SERVICE_VERSION is the PEP 440 package version. FULL_VERSION identifies the
 # running build. LINEAGE maps it to the public label used by this source tree.
-SERVICE_VERSION = "0.9.3"
-FULL_VERSION = "f0.9.3"
+SERVICE_VERSION = "0.9.4"
+FULL_VERSION = "f0.9.4"
 # f0.6 是「七路外审整改一次到位 + 两项半落地」版。2026-10-22 经维护者
 # 授权推大仓、打公开 Tag/Release，版本身份由「内部候选」翻转为「公开
 # 正式版」，PUBLIC_RELEASE_VERSION 同步升至 f0.6（与 FULL_VERSION 一致）。
@@ -901,7 +911,7 @@ FULL_VERSION = "f0.9.3"
 # f0.9（2026-11-19）：维护者授权公开翻牌——正式适配 OpenChamber（第五个一等宿主：OpenCode plugin
 # 召回注入 + sessionEvents service 写入 + 空闲萃取），代码 f0.9.0；大仓 Tag/Release 升至 f0.9，
 # PUBLIC_RELEASE_VERSION 同步；LINEAGE 0.9.0 行对外列记 f0.9，FULL_VERSION 保持 f0.9.0（/health 不变）。
-PUBLIC_RELEASE_VERSION = "f0.9++"
+PUBLIC_RELEASE_VERSION = "f0.9+++"
 
 # v20 deliberately has no current mythological codename.  Keep the symbols as
 # ``None`` for old integrations that import them, but all public/runtime
@@ -915,6 +925,7 @@ ARCHITECTURE = "Production-Grade AI Wisdom & Long-Term Memory Engine with 3-Laye
 
 # 历史版本谱系（最新在前）
 LINEAGE = (
+    ("0.9.4", "", "f0.9+++", "f0.9.4（公开 f0.9+++，2026-12-24 维护者授权公开翻牌）：Hermes 插件防串台第一步与 W7 加固正式落地——on_session_switch 清缓存与重置先落盘、按会话缓存键与 5 分钟 TTL、自动注入带 session_id 回声抑制、recall_status 跟随最近 prefetch、日志会话前缀与 cross_session 计数；连同 0.9.3 的写队列 jsonl 落盘、压缩逐条回执校验与备份正式部署 · 2026-12-24"),
     ("0.9.3", "", "f0.9++", "f0.9.3（f0.9++ 维护）归并抗断网重试+早停补跑、Hermes 插件加固六项（写入 kwargs/scope_version、压缩逐条回执校验、压缩前 7 份时间戳备份、压缩锁同源验证、jsonl 落盘写队列、宿主兼容门禁）· 2026-12-22"),
     ("0.9.2", "", "f0.9++", "f0.9.2（f0.9++ 维护）全文编辑、召回降级提示、写入回执与 Pi 队列恢复 · 2026-12-15"),
     ("0.9.1", "", "f0.9+", "f0.9.1（公开 f0.9+，2026-11-22 维护者授权翻牌）：正式适配 pi（第六个一等宿主：before_agent_start 召回注入、agent_settled 持久写入、session_shutdown 萃取与摘要再落库）；fresh rerank verdict 使用融合分；真实 pi 1.6.0 双会话验收与 17 项 Node 测试 · 2026-11-22"),

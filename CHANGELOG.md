@@ -1,5 +1,19 @@
 # aiduMEI 版本演进史
 
+## v0.9.4 (f0.9+++ · 2026-12-24 · 防串台第一步 + 插件会话隔离与正式部署)
+> 内部版本 0.9.3 → 0.9.4，公开版发行版号 f0.9++ → f0.9+++（维护者 2026-12-24 授权公开翻牌并打 tag / Release）；用例总数 5186 → 5193（pytest --collect-only 实测）。适配 Hermes 1.1.0。
+
+- **Hermes 插件防串台第一步（U1，7 项新增测试）**：
+  - 实现 `on_session_switch(new_session_id, *, parent_session_id="", reset=False, rewound=False, **kwargs)`：切换会话更新 `_session_id`、清空预取缓存与旧会话召回状态；`reset=True` 时先把尚未落盘的写队列项持久化到 `write-queue.jsonl` 再切换，持久化异常只记 warning 不阻塞宿主。
+  - 预取缓存键改为 `(session_id, query)` 并加 **5 分钟（300 秒）TTL**；修复旧缓存按换行符重算导致命中条数与首次不一致的问题，命中缓存与首次返回的 `RecallStatus.count` 完全一致。
+  - 自动注入 `/search` 请求携带 `session_id`，启用服务端 v21.2 已有的本会话回声抑制，避免刚写入的本会话轮次又被自动注入回来。
+  - `_last_recall` 改为按会话字典存储，`recall_status()` 跟随刚完成的 prefetch 会话（兼容宿主后台异步执行会话切换钩子的时序）。
+  - 自动注入日志追加 `session=<会话id前8位>` 与 `cross_session=<来自其它会话的条数>`（只记数字与会话前缀，不记内容；非缓存行保留 `aiduMEI recall source=auto-inject hits=N` 前缀，缓存行保留 `cached=1`）。
+  - 修复验收中发现的非可重入锁内二次加锁死锁隐患。
+- **W7 加固正式部署说明**：0.9.3 合入的六项 W7 加固（落盘 jsonl 写队列、启动补发、压缩逐条回执校验、压缩前 7 份时间戳备份、同源锁验证、`on_memory_write(**kwargs)`）此前只在仓库、未部署到 Hermes 插件目录；本次随 0.9.4 正式部署生效，重签插件 SHA。
+- **版本与谱系**：`SERVICE_VERSION` `0.9.4` / `FULL_VERSION` `f0.9.4` / `PUBLIC_RELEASE_VERSION` `f0.9+++`；`LINEAGE` 新增 0.9.4 行（对外 `f0.9+++`）；`pyproject.toml`、`manifest.json`、OpenChamber 与 pi `package.json` 同步 `0.9.4`。
+- **维护者运维配套（仓库外 `aiduMEI-ops`，不随本包发布）**：巡检采样器改基线配置化 `baseline.json`（含只存哈希的基线包）与轮转日志按行时间窗去重三口径召回统计、会话量同比防误报、`resweep` 补跑不覆盖自然 09:00 班；维护签文锁定 Hermes 1.1.0（自动更新保持开启）。
+
 ## v0.9.3 (f0.9++ 维护 · 2026-12-22 · 归并抗断网 + Hermes 插件加固六项)
 > 内部版本 0.9.2 → 0.9.3（大仓发行版号保持 f0.9++，不翻牌）；用例总数 5125 → 5186（pytest --collect-only 实测）。
 
