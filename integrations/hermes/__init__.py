@@ -215,7 +215,9 @@ class AiduMEIProvider(MemoryProvider):
         with self._cache_lock:
             cached = self._prefetch_cache.get(key)
             if cached is not None and now - cached[2] < 300:
+                # Already holding self._cache_lock (non-reentrant Lock): update directly.
                 out, count, _, cross_count = cached
+                self._active_recall_session = effective_session_id
                 self._last_recall_by_session[effective_session_id] = RecallStatus(provider_label="aiduMEI", count=count)
                 sid8 = effective_session_id[:8] or "-"
                 logger.info("aiduMEI recall source=auto-inject hits=%d cached=1 session=%s cross_session=%d", count, sid8, cross_count)
@@ -247,6 +249,7 @@ class AiduMEIProvider(MemoryProvider):
                 if len(self._prefetch_cache) > 64:
                     self._prefetch_cache.clear()
                 self._prefetch_cache[key] = (out, len(lines), time.time(), cross_count)
+                self._active_recall_session = effective_session_id
                 self._last_recall_by_session[effective_session_id] = RecallStatus(provider_label="aiduMEI", count=len(lines))
             sid8 = effective_session_id[:8] or "-"
             logger.info("aiduMEI recall source=auto-inject hits=%d session=%s cross_session=%d", len(lines), sid8, cross_count)

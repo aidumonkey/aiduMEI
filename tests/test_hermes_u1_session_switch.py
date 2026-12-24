@@ -107,3 +107,18 @@ def test_cross_session_logging_counts_top_level_and_metadata(caplog):
         with caplog.at_level(logging.INFO, logger="hermes.memory.aidumei"):
             provider.prefetch("q")
     assert "hits=3 session=current- cross_session=2" in caplog.text
+
+
+def test_recall_status_follows_last_completed_prefetch_when_switch_is_async():
+    # Host queues on_session_switch on a background worker; a turn can call
+    # prefetch(session_id=...) before the switch hook runs. recall_status must
+    # describe that latest prefetch, never a stale active-session entry.
+    provider = load_plugin().AiduMEIProvider()
+    provider._session_id = provider._active_recall_session = "A"
+    with mock.patch.object(provider, "_request", return_value={"results": [{"memory": "a"}, {"memory": "b"}]}):
+        provider.prefetch("qA", session_id="A")
+    with mock.patch.object(provider, "_request", return_value={"results": [{"memory": "b1"}]}):
+        provider.prefetch("qB", session_id="B")
+    # _session_id intentionally NOT switched yet (async hook pending):
+    assert provider._session_id == "A"
+    assert provider.recall_status().count == 1
