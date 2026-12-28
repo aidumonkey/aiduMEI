@@ -35,6 +35,10 @@ The plugin reads the local agent key from `key_file`. `base_url`, `key_file`, `u
 
 Hermes must be installed and must provide `MemoryProvider`, `RecallStatus` and `spawn_context_thread` from `agent.memory_provider`.
 
+## CI
+
+GitHub Actions is disabled and retained only as historical configuration. GitLab CI is the source of truth for new checks and merge gating.
+
 ## Note
 
 This directory is aiduMEI's own Hermes adapter (it reads a local `key_file`). The SDK edition intended for the official Hermes plugin catalogue — `hermes_sdk` entry point plus profile-scoped secret access — will be adapted separately once the upstream secret-reader API lands; it is not part of this version.

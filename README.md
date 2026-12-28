@@ -260,6 +260,10 @@ curl -s -H "Authorization: Bearer $AIDUMEM_API_TOKEN" http://127.0.0.1:8767/heal
 
 ## 测试与质量
 
+GitHub Actions 已停用，历史工作流仅供参考，以 GitLab CI 为准。Linux 运行全量 pytest，另行编译 Hermes 插件。发布扫描仅在受保护的引用上读取私有文件变量 `AIDUMEI_SCAN_WORDLIST`；默认分支未受保护或缺词表时检查失败。普通开发分支通过不代表通过发布扫描。
+
+使用已固定的公开基线时，还需将 `AIDUMEI_SCAN_PUBLIC_WORDLIST` 和 `AIDUMEI_SCAN_REVIEWED_PUBLIC` 配置为受保护的 File 变量，文件须在工作树外。项目设置须保护默认分支，并启用“流水线必须成功”。
+
 **质量怎么量**：不追公开跑分，不宣称任何基准名次。质量以**真实使用回归集 v3** 为准（171 条：事实回忆、更新、删除、时间、拒答五类，外加 20 条 Claude Code 宿主回放），零 token、本地一分钟内跑完；`scripts/push_gate.sh` 对 mem0 与 native 两个内核各跑一遍，任一类得分低于基线即拦下合并。真实集取自维护者自己的使用记录（已脱敏），**不随公开仓分发**；公开仓用 `benchmarks/build_public_regression.py` 生成同结构的虚构集，两套分数不可互相比较。跑法：`python -m benchmarks.regression --baseline benchmarks/regression_v3_baseline_native.json`（加 `AIDUMEI_MEMORY_KERNEL=native`）。
 
 **测试层级如实说明**

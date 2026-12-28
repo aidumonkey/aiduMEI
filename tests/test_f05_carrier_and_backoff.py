@@ -25,6 +25,7 @@ os.environ["AIDUMEI_DATA_DIR"] = _DATA
 def _plugin_cls():
     import importlib.util
     import types as _types
+    from unittest.mock import patch
     # 替身宿主模块（签名对齐生产：AiduMemProvider 只被继承不被动用，签名
     # 宽松即够；tool_error 返回纯字符串——签名窄了会造假绿灯，见 f0.4 F-15）
     host_pkg = _types.ModuleType("agent")
@@ -40,15 +41,15 @@ def _plugin_cls():
     tr_mod = _types.ModuleType("tools.registry")
     tr_mod.tool_error = lambda msg: f"error: {msg}"
     tools_pkg.registry = tr_mod
-    sys.modules.setdefault("agent", host_pkg)
-    sys.modules.setdefault("agent.memory_provider", mp_mod)
-    sys.modules.setdefault("tools", tools_pkg)
-    sys.modules.setdefault("tools.registry", tr_mod)
     p = pathlib.Path(__file__).resolve().parent.parent / \
         "integrations/hermes-plugin/aidumem/__init__.py"
     spec = importlib.util.spec_from_file_location("aidumem_plugin_test", p)
     mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    with patch.dict(sys.modules, {
+        "agent": host_pkg, "agent.memory_provider": mp_mod,
+        "tools": tools_pkg, "tools.registry": tr_mod,
+    }):
+        spec.loader.exec_module(mod)
     return mod.AiduMemProvider if hasattr(mod, "AiduMemProvider") else None, mod
 
 

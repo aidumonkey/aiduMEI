@@ -459,7 +459,7 @@ def test_all_http_callers_carry_credentials():
             _assert_explicit_test_scope_contract(path)
             continue
         if _is_standalone_integration(path):
-            if not _has_env_fallback_chain(text):
+            if not _has_standalone_credentials(path, text):
                 offenders.append(f"{path.name}: 独立集成件的凭据兜底链不完整")
             continue
         if "_auth_headers" not in text:
@@ -714,6 +714,16 @@ def _is_pure_library_module(path) -> bool:
     return not _module_level_actions(path)
 
 
+def _has_standalone_credentials(path, text: str) -> bool:
+    # Only the profile-based adapter uses a dedicated key instead of the service .env.
+    from test_hermes_aidumei_provider import PLUGIN_PATH, assert_profile_request
+
+    if path == PLUGIN_PATH:
+        assert_profile_request(path)
+        return True
+    return _has_env_fallback_chain(text)
+
+
 def _has_env_fallback_chain(text: str) -> bool:
     """独立集成件的凭据实现，必须覆盖与 ducky.utils 相同的兜底链。
 
@@ -768,8 +778,8 @@ def test_scripts_share_single_credential_source():
         if _is_standalone_integration(path):
             # integrations/ 下的文件会被拷进宿主 Agent / 编辑器配置独立运行，
             # 那里 import 不到 ducky。强行要求复用会换来一个「装上就崩」的插件。
-            # 因此对它们放宽为：必须实现同一条 .env 兜底链（见 _has_env_fallback_chain）。
-            assert _has_env_fallback_chain(text), (
+            # 旧集成件核对 .env 兜底链，独立配置的 Hermes 适配器核对真实请求。
+            assert _has_standalone_credentials(path, text), (
                 f"{path.name} 是独立集成件，允许自带凭据实现，"
                 f"但必须实现与 ducky.utils 相同的 .env 兜底链（环境变量 → AIDUMEM_ENV_FILE → ~/.aidumem/.env）"
             )

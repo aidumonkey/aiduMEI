@@ -1,0 +1,62 @@
+stages:
+  - test
+
+default:
+  image: python:3.12-bookworm
+
+variables:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  PIP_NO_INPUT: "1"
+
+test-linux:
+  stage: test
+  timeout: 2h
+  before_script:
+    - python -m pip install --no-cache-dir "uv==0.13.14"
+    - CUTOFF="$(date -u -d '3 days ago' +%F)"
+    - 'echo "Dependency publication cutoff (UTC): ${CUTOFF}"'
+    - uv pip install --system --no-cache --exclude-newer "${CUTOFF}" -r requirements.txt -r requirements-mem0.txt -r requirements-dev.txt -e .
+  script:
+    - set -o pipefail
+    - python -m pytest tests/ -q -rs --junitxml=pytest-report.xml 2>&1 | tee pytest.log
+  artifacts:
+    when: always
+    reports:
+      junit: pytest-report.xml
+    paths:
+      - pytest.log
+      - pytest-report.xml
+    expire_in: 14 days
+
+release-scan:
+  stage: test
+  variables:
+    GIT_DEPTH: "0"
+  script:
+    - |
+      if [ "${CI_COMMIT_REF_PROTECTED:-}" != "true" ] || [ ! -s "${AIDUMEI_SCAN_WORDLIST:-}" ]; then
+        echo "A protected ref and AIDUMEI_SCAN_WORDLIST File variable are required."
+        exit 2
+      fi
+      for policy in "$AIDUMEI_SCAN_WORDLIST" "${AIDUMEI_SCAN_PUBLIC_WORDLIST:-}" "${AIDUMEI_SCAN_REVIEWED_PUBLIC:-}"; do
+        if [ -n "$policy" ]; then
+          test -f "$policy" && test ! -L "$policy" || exit 2
+          chmod 600 -- "$policy"
+        fi
+      done
+    # Match the tracked text scope of scripts/push_gate.sh, including dotfiles.
+    - |
+      set -o pipefail
+      git ls-files -z -- ':!*.png' ':!*.jpg' ':!*.jpeg' ':!*.gif' ':!*.ico' \
+        ':!*.webp' ':!*.woff' ':!*.woff2' ':!*.ttf' ':!*.gz' ':!*.zip' ':!*.pyc' |
+        xargs -0 python scripts/release_scan.py --redact-report
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_COMMIT_REF_PROTECTED == "true"'
+    - when: never
+
+hermes-plugin:
+  stage: test
+  image: python:3.12-slim
+  script:
+    - python -m py_compile integrations/hermes/*.py

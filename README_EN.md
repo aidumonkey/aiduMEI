@@ -264,6 +264,10 @@ Auth: the HTTP (SSE) transport requires `AIDUMEM_API_TOKEN` on every bind, loopb
 
 ## Testing & quality
 
+GitHub Actions is retired; the workflows remain for reference. GitLab CI runs the full Linux pytest suite and compiles the Hermes plugin. Release scanning requires a protected ref and a protected `AIDUMEI_SCAN_WORDLIST` File variable. An unprotected default branch or missing policy fails the gate. A passing development branch alone is not release clearance.
+
+For the repository's pinned public baseline, also configure `AIDUMEI_SCAN_PUBLIC_WORDLIST` and `AIDUMEI_SCAN_REVIEWED_PUBLIC` as protected File variables outside the checkout. Protect the default branch and require successful pipelines in GitLab project settings.
+
 **How quality is measured**: no leaderboard chasing and no benchmark ranks are claimed. Quality is judged by the **real-usage regression set v3** (171 cases: fact recall, update, delete, temporal and abstain, plus 20 Claude Code host replays): zero tokens, local, under a minute. `scripts/push_gate.sh` runs it against both the mem0 and native kernels and blocks a merge if any category drops below its baseline. The real set comes from the maintainer's own (desensitised) usage and is **not shipped in the public repo**; the public repo generates a fictional set with the same structure via `benchmarks/build_public_regression.py`, and the two sets' scores are not comparable. Run: `python -m benchmarks.regression --baseline benchmarks/regression_v3_baseline_native.json` (with `AIDUMEI_MEMORY_KERNEL=native`).
 
 **Test levels, stated honestly**
