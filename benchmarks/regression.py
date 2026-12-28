@@ -59,7 +59,9 @@ class Adapter:
     def _boot_local(self):
         tmp = tempfile.mkdtemp(prefix="aidumei_reg_", dir="/dev/shm" if os.path.isdir("/dev/shm") else None)
         dead = "http://127.0.0.1:9/v1"
-        cfg = {"llm": {"provider": "openai", "config": {"model": "offline", "api_key": "offline-harness", "openai_base_url": dead}},
+        # An empty model keeps the offline evaluator on its unconfigured path.
+        # A dummy model queues real network retries that outlive the benchmark.
+        cfg = {"llm": {"provider": "openai", "config": {"model": "", "api_key": "offline-harness", "openai_base_url": dead}},
                "embedder": {"provider": "openai", "config": {"model": "offline", "api_key": "offline-harness",
                                                             "openai_base_url": dead, "embedding_dims": DIM}},
                "vector_store": {"provider": "qdrant", "config": {"collection_name": "reg", "path": os.path.join(tmp, "qdrant"),
