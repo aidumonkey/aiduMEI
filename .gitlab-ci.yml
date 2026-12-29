@@ -32,7 +32,7 @@ test-linux:
       else
         echo "Dependency inputs unchanged; reusing pre-provisioned Python 3.12 venv."
       fi
-    - uv pip install --python /data/gitlab-runner/venv312/bin/python --no-deps --no-build-isolation -e .
+    - uv pip install --python /data/gitlab-runner/venv312/bin/python --no-deps -e .
   script:
     - export PATH="/data/gitlab-runner/venv312/bin:$PATH"
     - set -o pipefail
