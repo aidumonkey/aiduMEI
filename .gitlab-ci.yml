@@ -17,7 +17,8 @@ test-linux:
   timeout: 2h
   before_script:
     - export PATH="/data/gitlab-runner/venv312/bin:$PATH"
-    - export TMPDIR=/data/gitlab-runner/tmp
+    - export TMPDIR=/tmp
+    - export AIDUMEI_WATCHDOG_ALLOW_ROOT=1
     - mkdir -p "$TMPDIR"
     - python --version
     - |
@@ -35,6 +36,8 @@ test-linux:
     - uv pip install --python /data/gitlab-runner/venv312/bin/python --no-deps -e .
   script:
     - export PATH="/data/gitlab-runner/venv312/bin:$PATH"
+    - export TMPDIR=/tmp
+    - export AIDUMEI_WATCHDOG_ALLOW_ROOT=1
     - set -o pipefail
     - python -m pytest tests/ -q -rs --junitxml=pytest-report.xml 2>&1 | tee pytest.log
   artifacts:
