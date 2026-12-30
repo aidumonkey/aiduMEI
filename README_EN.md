@@ -12,17 +12,17 @@
 
 It runs on your own machine and hooks into AI hosts such as Claude Code, Codex CLI, Hermes, **DeepSeek Harness**, **OpenChamber** and **pi** through hooks or native extensions: before each turn it injects relevant memories into the model, after each turn it stores that turn, and when a session ends it distils one summary of "what this session was about". The host keeps short-term conversation state; aiduMEI keeps long-term memory. All data lives in a local data directory and can be backed up, deleted and restored.
 
-> The current public version is **f0.10** (package `0.10.0`, build `f0.10.0`). This is the public roll-over: the brand surface accompanies the release. The previous public release was [f0.9+++](https://gitlab.com/monkey2jack/aiduMEI/-/releases/f0.9%2B%2B%2B) (package `0.9.5`, build `f0.9.5`, 2026-12-24). The [release archive](https://gitlab.com/monkey2jack/aiduMEI/-/releases/f0.10) retains the code as published. See the [changelog](CHANGELOG.md).
+> The current public version is **f0.10** (package `0.10.0`, build `f0.10.0`). This is the public roll-over: the brand surface accompanies the release. The previous public release was [f0.9+++](https://github.com/aidumonkey/aiduMEI/releases/tag/f0.9%2B%2B%2B) (package `0.9.5`, build `f0.9.5`, 2026-12-24). The [release archive](https://github.com/aidumonkey/aiduMEI/releases/tag/f0.10) retains the code as published. See the [changelog](CHANGELOG.md).
 >
 > f0.9+ = code **f0.9.1** (on top of f0.9: **native Pi integration** — `before_agent_start` recall injection, durable `agent_settled` ingestion, session distillation and summary persistence; fresh-rerank verdicts use fused relevance). Pi users: see [integrations/pi/README.md](integrations/pi/README.md).
 >
-> f0.8++ = code **f0.8.3** (on top of f0.8+: native DeepSeek Harness integration — native plugin, stdio MCP, persistent outbox writes and idle distillation on Windows/Linux/macOS, verified end-to-end on a real Windows machine incl. fault drills; plus an 8.3 short-name allowlist fix and a Windows first-boot compatibility fix in the mutation journal). DSH users: see [integrations/dsh/README.md](integrations/dsh/README.md). Previous public release: [f0.8++](https://gitlab.com/monkey2jack/aiduMEI/-/releases/f0.8%2B%2B) (package `0.8.3`, 2026-11-18).
+> f0.8++ = code **f0.8.3** (on top of f0.8+: native DeepSeek Harness integration — native plugin, stdio MCP, persistent outbox writes and idle distillation on Windows/Linux/macOS, verified end-to-end on a real Windows machine incl. fault drills; plus an 8.3 short-name allowlist fix and a Windows first-boot compatibility fix in the mutation journal). DSH users: see [integrations/dsh/README.md](integrations/dsh/README.md). Previous public release: [f0.8++](https://github.com/aidumonkey/aiduMEI/releases/tag/f0.8%2B%2B) (package `0.8.3`, 2026-11-18).
 >
 > Consolidation defaults to off; the isolated 20-question A/B evaluation is complete.
 >
-> f0.7++ = code **f0.7.5** (the patch on top of f0.7+: second outside-audit P0 fixes — facts isolated per identity under key enforcement, write-policy principle 7 gaps closed, delete chain completed, write gate no longer bypassed by message shape). Previous public release: [f0.7++](https://gitlab.com/monkey2jack/aiduMEI/-/releases/f0.7%2B%2B) (package `0.7.5`, 2026-11-04).
+> f0.7++ = code **f0.7.5** (the patch on top of f0.7+: second outside-audit P0 fixes — facts isolated per identity under key enforcement, write-policy principle 7 gaps closed, delete chain completed, write gate no longer bypassed by message shape). Previous public release: [f0.7++](https://github.com/aidumonkey/aiduMEI/releases/tag/f0.7%2B%2B) (package `0.7.5`, 2026-11-04).
 >
-> f0.7+ = code **f0.7.4** (the four patches on top of f0.7, published together: the f0.7.1 audit fixes, the f0.7.2 "what is worth remembering" write policy and one key per agent, the f0.7.3 per-agent memory isolation, and the f0.7.4 per-identity drop-term exemption and salience identity stamps). Principle 7 of the write policy (secrets, IDs, signatures, whole raw copies) is enforced; the others run in shadow mode first — see [docs/WRITE_POLICY.md](docs/WRITE_POLICY.md). Previous public release: [f0.7+](https://gitlab.com/monkey2jack/aiduMEI/-/releases/f0.7%2B) (package `0.7.4`, 2026-11-02).
+> f0.7+ = code **f0.7.4** (the four patches on top of f0.7, published together: the f0.7.1 audit fixes, the f0.7.2 "what is worth remembering" write policy and one key per agent, the f0.7.3 per-agent memory isolation, and the f0.7.4 per-identity drop-term exemption and salience identity stamps). Principle 7 of the write policy (secrets, IDs, signatures, whole raw copies) is enforced; the others run in shadow mode first — see [docs/WRITE_POLICY.md](docs/WRITE_POLICY.md). Previous public release: [f0.7+](https://github.com/aidumonkey/aiduMEI/releases/tag/f0.7%2B) (package `0.7.4`, 2026-11-02).
 
 ## What changed in f0.10 (0.10.0)
 
@@ -108,7 +108,7 @@ Every row points at code or tests in this repository.
 
 Send this sentence to your AI agent:
 
-> You are now a deployment engineer. Follow the full `prompts/install.txt` (the 14-line canon) from <https://gitlab.com/monkey2jack/aiduMEI> to deploy aiduMEI on this machine. Verify every step yourself; never pretend success.
+> You are now a deployment engineer. Follow the full `prompts/install.txt` (the 14-line canon) from <https://github.com/aidumonkey/aiduMEI> to deploy aiduMEI on this machine. Verify every step yourself; never pretend success.
 
 The canon walks it through: environment check → dependencies → engine mode → keys (it asks you, never invents them) → start the service → real write/recall verification → `connect_host.py` → cron jobs and first backup → a report. The full agent-side guide is the [🤖 Agent Guide](AGENTS.md).
 
@@ -117,7 +117,7 @@ The canon walks it through: environment check → dependencies → engine mode �
 Python 3.10–3.12 (3.12 recommended).
 
 ```bash
-git clone https://gitlab.com/monkey2jack/aiduMEI.git && cd aiduMEI
+git clone https://github.com/aidumonkey/aiduMEI.git && cd aiduMEI
 python3.12 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 cp mem0_config_local.json.example mem0_config_local.json   # model config: LLM and embedding URLs/keys (optional in local tier)
