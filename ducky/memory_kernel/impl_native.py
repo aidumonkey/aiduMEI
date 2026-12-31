@@ -23,6 +23,7 @@ import re
 import sqlite3
 import struct
 import threading
+import time
 import uuid
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -136,7 +137,6 @@ def _tombstone_expiry():
     """与 facts.db 墓碑同一 TTL(AIDUMEI_TOMBSTONE_TTL_DAYS,默认 30,0=永不过期)。"""
     from ducky.env_config import int_env
     days = int_env("AIDUMEI_TOMBSTONE_TTL_DAYS", 30, minimum=0)
-    import time
     return int(time.time() + days * 86400) if days > 0 else None
 
 
@@ -205,12 +205,16 @@ class HttpEmbedder:
     """OpenAI 兼容 /embeddings 的最小客户端;读 mem0 同一份 embedder 配置(含密钥解析链)。"""
 
     def __init__(self, cfg: dict):
+        from ducky.env_config import float_env, int_env
+
         c = dict(cfg.get("config") or {})
         if (cfg.get("provider") or "openai") != "openai":
             raise RuntimeError(f"native 内核只支持 OpenAI 兼容 embedder,当前 {cfg.get('provider')!r}")
         self.model, self.dims = c.get("model") or "text-embedding-3-small", c.get("embedding_dims")
         self.base = (c.get("openai_base_url") or "https://api.openai.com/v1").rstrip("/")
         self._key, self._client = c.get("api_key") or "", None
+        self._timeout = float_env("AIDUMEI_NATIVE_EMBED_TIMEOUT_SEC", 5.0, minimum=0.1, maximum=30)
+        self._retries = int_env("AIDUMEI_NATIVE_EMBED_RETRIES", 0, minimum=0, maximum=2)
 
     def embed(self, text, memory_action=None):
         import httpx
@@ -218,15 +222,27 @@ class HttpEmbedder:
         if not cloud_egress_allowed("embedding"):        # local 档:不外呼,调用方降级为 FTS-only
             raise RuntimeError("blocked_by_engine_mode")
         if self._client is None:
-            self._client = httpx.Client(timeout=5, follow_redirects=False)    # CC 钩子预算短:嵌入挂了 5 秒内退 FTS-only
+            self._client = httpx.Client(timeout=self._timeout, follow_redirects=False)
         body = {"input": [str(text).replace("\n", " ")], "model": self.model, "encoding_format": "float"}
         if self.dims:
             body["dimensions"] = self.dims
         from ducky.security.egress import guard_url
-        guard_url(self.base + "/embeddings", "embedding")   # EgressBlocked 是 RuntimeError,调用方照常降级
         try:
-            r = self._client.post(self.base + "/embeddings", json=body,
-                                  headers={"Authorization": f"Bearer {self._key}"})
+            for attempt in range(self._retries + 1):
+                if attempt and not cloud_egress_allowed("embedding"):
+                    raise RuntimeError("blocked_by_engine_mode")
+                guard_url(self.base + "/embeddings", "embedding")
+                try:
+                    r = self._client.post(self.base + "/embeddings", json=body,
+                                          headers={"Authorization": f"Bearer {self._key}"})
+                except (httpx.NetworkError, httpx.TimeoutException, httpx.RemoteProtocolError):
+                    if attempt == self._retries:
+                        raise
+                else:
+                    if (attempt == self._retries or r.status_code not in (502, 503, 504)
+                            or "retry-after" in r.headers):
+                        break
+                time.sleep(0.1 * (2 ** attempt))
             r.raise_for_status()
             vector = r.json()["data"][0]["embedding"]
             if not isinstance(vector, list) or any(type(v) not in (int, float) for v in vector):
@@ -706,11 +722,15 @@ class NativeMemory:
 
     def search(self, query, *, top_k=20, filters=None, threshold=0.1, limit=None, **_kw):
         where, args = self._where(filters)        # 参数先校验,不为坏请求白花一次嵌入
+        started = time.monotonic()
         qv, error = self._try_embed(query, "search")
+        elapsed_ms = (time.monotonic() - started) * 1000
         with self._lock:
             result = self._search_locked(query, qv, where, args, top_k=top_k, threshold=threshold, limit=limit)
         if error:
             result["native_embedding_error"] = error
+            if error != "embedding_unconfigured":
+                result["native_embedding_ms"] = elapsed_ms
         return result
 
     def lexical_search(self, query, *, filters, limit):

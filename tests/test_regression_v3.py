@@ -9,6 +9,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -17,6 +19,28 @@ from benchmarks import build_public_regression, regression as R
 
 DATA = R.load_cases()
 CASES = DATA["cases"]
+
+
+def test_offline_evaluation_does_not_schedule_network_retries(tmp_path):
+    # Use a fresh process: the server caches its model config on first import.
+    probe = """
+import shutil
+from unittest.mock import patch
+from benchmarks.regression import Adapter
+
+adapter = Adapter()
+try:
+    from ducky.governance import _llm_evaluate
+    with patch("ducky.llm_client._complete_with_model") as send:
+        assert _llm_evaluate("fixture", "key", "value") is None
+        send.assert_not_called()
+finally:
+    adapter.client.close()
+    shutil.rmtree(adapter.tmp)
+"""
+    env = dict(os.environ, AIDUMEM_LOG_DIR=str(tmp_path), AIDUMEI_MEMORY_KERNEL="native")
+    subprocess.run([sys.executable, "-c", probe], cwd=R.CASES_PATH.parent.parent,
+                   env=env, timeout=60, check=True)
 
 
 

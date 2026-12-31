@@ -264,6 +264,10 @@ Auth: the HTTP (SSE) transport requires `AIDUMEM_API_TOKEN` on every bind, loopb
 
 ## Testing & quality
 
+GitHub Actions is retired; the workflows remain for reference. GitLab CI runs the full Linux pytest suite and compiles the Hermes plugin. Release scanning requires a protected ref and a protected `AIDUMEI_SCAN_WORDLIST` File variable. An unprotected default branch or missing policy fails the gate. A passing development branch alone is not release clearance.
+
+For the repository's pinned public baseline, also configure `AIDUMEI_SCAN_PUBLIC_WORDLIST` and `AIDUMEI_SCAN_REVIEWED_PUBLIC` as protected File variables outside the checkout. Protect the default branch and require successful pipelines in GitLab project settings.
+
 **How quality is measured**: no leaderboard chasing and no benchmark ranks are claimed. Quality is judged by the **real-usage regression set v3** (171 cases: fact recall, update, delete, temporal and abstain, plus 20 Claude Code host replays): zero tokens, local, under a minute. `scripts/push_gate.sh` runs it against both the mem0 and native kernels and blocks a merge if any category drops below its baseline. The real set comes from the maintainer's own (desensitised) usage and is **not shipped in the public repo**; the public repo generates a fictional set with the same structure via `benchmarks/build_public_regression.py`, and the two sets' scores are not comparable. Run: `python -m benchmarks.regression --baseline benchmarks/regression_v3_baseline_native.json` (with `AIDUMEI_MEMORY_KERNEL=native`).
 
 **Test levels, stated honestly**
@@ -271,8 +275,8 @@ Auth: the HTTP (SSE) transport requires `AIDUMEM_API_TOKEN` on every bind, loopb
 
 | Dimension | Current |
 |------|------|
-| Total cases | **5193** (measured via `pytest --collect-only` on the public maintenance tree) = **4476 behavior + 569 script/hook + 148 guard**; the split is recomputable with `scripts/count_test_kinds.py` |
-| Clean dev machine | 5181 passed · **12 skipped** — expected only, not a measurement of this maintenance run: collection is 5193; the 12 Hermes host tests skip when every other test axis is installed, including Headless Chrome |
+| Total cases | **5212** (measured via `pytest --collect-only` on the current development tree) = **4495 behavior + 569 script/hook + 148 guard**; the split is recomputable with `scripts/count_test_kinds.py` |
+| Clean dev machine | 5200 passed · **12 skipped** — expected only, not a measurement of this maintenance run: collection is 5212; the 12 Hermes host tests skip when every other test axis is installed, including Headless Chrome |
 | Basic install path | 1821 passed · **25 skipped** — requirements files only (**measured 2026-09-09 on the production box**, clean venv, older tree). From f0.7 the full suite also tests the legacy mem0 kernel and needs `requirements-mem0.txt`; the default native path with only `requirements.txt` is covered by a from-scratch install acceptance and the CI bare-install smoke (2026-10-29 lab box: install, health, write, recall, delete, restore passed) |
 | Sandbox on the production box | 1967 passed · **26 skipped** — **measured 2026-09-11** (older tree `de09794`, host source present, no `.env`, no ruff/mcp/fastembed) |
 | All axes present | 1844 passed · **1 skipped** — **measured 2026-09-09 on the production host** (older tree; tools, extras, host, model cache and the public LoCoMo dataset present) |
@@ -285,15 +289,15 @@ pytest tests/                                          # full regression
 python -m compileall ducky api_server.py mcp_server.py # compile check
 ```
 
-> **Why report both 5181 and 1821**: the first is this tree's expected pass count with only the 12 Hermes cases skipped, not a measured result; the second is the 2026-09-09 clean-venv measurement of the basic install path on an older tree. A number only means something with its environment, date and tree attached.
+> **Why report both 5200 and 1821**: the first is this tree's expected pass count with only the 12 Hermes cases skipped, not a measured result; the second is the 2026-09-09 clean-venv measurement of the basic install path on an older tree. A number only means something with its environment, date and tree attached.
 
 > **You can verify those 12 skips yourself**: all fifteen skip axes are registered in [docs/TESTING.md](docs/TESTING.md); `HERMES_SRC` is tri-state and reproducible in both directions:
 >
 > ```bash
 > pip install "mcp==1.30.0" ruff nltk regex numpy fastembed && python scripts/fetch_local_embed_model.py
-> pytest tests/ -q -rs | tail -1                                 # no host: 5181 passed, 12 skipped
-> HERMES_SRC=/path/to/hermes-agent pytest tests/ -q | tail -1    # target once the host and all other optional axes are present — with host: 5193 passed
-> HERMES_SRC=none pytest tests/ -q -rs | tail -1                 # forced off: 5181 passed, 12 skipped
+> pytest tests/ -q -rs | tail -1                                 # no host: 5200 passed, 12 skipped
+> HERMES_SRC=/path/to/hermes-agent pytest tests/ -q | tail -1    # target once the host and all other optional axes are present — with host: 5212 passed
+> HERMES_SRC=none pytest tests/ -q -rs | tail -1                 # forced off: 5200 passed, 12 skipped
 > ```
 >
 > The "with host" line needs all fifteen axes at once. On the production box in an isolated sandbox (host source present, no `.env`), the bare command on an older tree actually prints 1967 passed, 26 skipped (2026-09-11, `de09794`).

@@ -653,7 +653,8 @@ def register_search_routes(app: FastAPI) -> None:
                 if isinstance(raw, dict) and raw.get("native_embedding_error"):
                     from ducky.engine import _set_recall_telemetry
                     reason = raw["native_embedding_error"]
-                    _set_recall_telemetry(vector_leg="fts_only", error=reason, degradation_reason=reason)
+                    _set_recall_telemetry(vector_leg="fts_only", error=reason, degradation_reason=reason,
+                                          embedding_ms=raw.get("native_embedding_ms"))
                 results = raw.get("results", raw) if isinstance(raw, dict) else raw
                 # 🔴v20：默认域不下推 bank_id（下推=清空存量），命名域的点在这里剔除。
                 results = [it for it in (results or []) if vector_item_in_bank(it, bank_id)]
@@ -752,8 +753,9 @@ def register_search_routes(app: FastAPI) -> None:
                 verified_original=any(row.get("_rerank_original_verified") is True for row in results),
             )
             if verdict == "degraded":
-                logger.warning("召回判语 degraded：%s（vector_leg=%s）",
-                               verdict_basis, recall_telem.get("error", "-"))
+                from ducky.recall_outages import log_degraded
+                log_degraded(logger, verdict_basis, recall_telem)
+            recall_telem.pop("embedding_ms", None)
             observation = _observe_final_evidence(req.query, results, uid, bank_id)
             resp = {
                 "status": "ok", "results": results,

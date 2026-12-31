@@ -446,7 +446,11 @@ def clear_rerank_budget() -> None:
 
 def _rr_remaining_s() -> Optional[float]:
     deadline = getattr(_rerank_tls, "deadline", None)
-    return None if deadline is None else deadline - time.monotonic()
+    if deadline is None:
+        return None
+    # Subtract a 1us guard against binary float rounding (deadline - now can
+    # evaluate to budget + 4.6e-11s, exceeding the caller's hard budget cap).
+    return max(0.0, deadline - time.monotonic() - 1e-6)
 
 
 def rerank_cache_clear() -> None:

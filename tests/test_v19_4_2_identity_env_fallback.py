@@ -625,8 +625,15 @@ def test_pi_deployed_cli_requires_explicit_isolated_identity():
     assert evidence["negative_pre_network_cases"] == 9
 
 
+def test_hermes_profile_identity_in_empty_environment():
+    from test_hermes_aidumei_provider import assert_profile_request
+
+    assert_profile_request(_INTEGRATIONS / "hermes" / "__init__.py")
+
+
 # 已被上面行为用例覆盖的入口（相对 integrations/ 的路径）
 _COVERED = {
+    "hermes/__init__.py",
     "aidumem-inject.sh",
     "claude-code/aidumem-cc-inject.sh",   # f0.4++ cc 读线（UserPromptSubmit）
     "claude-code/aidumem-cc-ingest.sh",   # f0.4++ cc 写线（Stop）

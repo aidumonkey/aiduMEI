@@ -260,6 +260,10 @@ curl -s -H "Authorization: Bearer $AIDUMEM_API_TOKEN" http://127.0.0.1:8767/heal
 
 ## 测试与质量
 
+GitHub Actions 已停用，历史工作流仅供参考，以 GitLab CI 为准。Linux 运行全量 pytest，另行编译 Hermes 插件。发布扫描仅在受保护的引用上读取私有文件变量 `AIDUMEI_SCAN_WORDLIST`；默认分支未受保护或缺词表时检查失败。普通开发分支通过不代表通过发布扫描。
+
+使用已固定的公开基线时，还需将 `AIDUMEI_SCAN_PUBLIC_WORDLIST` 和 `AIDUMEI_SCAN_REVIEWED_PUBLIC` 配置为受保护的 File 变量，文件须在工作树外。项目设置须保护默认分支，并启用“流水线必须成功”。
+
 **质量怎么量**：不追公开跑分，不宣称任何基准名次。质量以**真实使用回归集 v3** 为准（171 条：事实回忆、更新、删除、时间、拒答五类，外加 20 条 Claude Code 宿主回放），零 token、本地一分钟内跑完；`scripts/push_gate.sh` 对 mem0 与 native 两个内核各跑一遍，任一类得分低于基线即拦下合并。真实集取自维护者自己的使用记录（已脱敏），**不随公开仓分发**；公开仓用 `benchmarks/build_public_regression.py` 生成同结构的虚构集，两套分数不可互相比较。跑法：`python -m benchmarks.regression --baseline benchmarks/regression_v3_baseline_native.json`（加 `AIDUMEI_MEMORY_KERNEL=native`）。
 
 **测试层级如实说明**
@@ -267,8 +271,8 @@ curl -s -H "Authorization: Bearer $AIDUMEM_API_TOKEN" http://127.0.0.1:8767/heal
 
 | 维度 | 现状 |
 |------|------|
-| 用例总数 | **5193**（`pytest --collect-only` 实测，大仓公开维护树）＝ **行为用例 4476 + 脚本/钩子行为 569 + 守卫用例 148**；三桶口径见 `scripts/count_test_kinds.py`，可一键复算 |
-| 独立开发机 | 5181 通过 · **12 跳过** —— 预期口径，非本次实测成绩：当前主线总收集 5193 条；除 Hermes 宿主源码外的测试轴齐备时，12 条宿主用例跳过，且需有 Headless Chrome |
+| 用例总数 | **5212**（`pytest --collect-only` 实测，当前开发树）＝ **行为用例 4495 + 脚本/钩子行为 569 + 守卫用例 148**；三桶口径见 `scripts/count_test_kinds.py`，可一键复算 |
+| 独立开发机 | 5200 通过 · **12 跳过** —— 预期口径，非本次实测成绩：当前开发树总收集 5212 条；除 Hermes 宿主源码外的测试轴齐备时，12 条宿主用例跳过，且需有 Headless Chrome |
 | 基础安装路径 | 1821 通过 · **25 跳过** —— 只装 `requirements.txt` + `requirements-dev.txt`（**2026-09-09 生产机干净 venv 实测**，旧树）。f0.7 起全量套件同时测 mem0 旧内核，需加装 `requirements-mem0.txt`；只装 `requirements.txt` 的默认 native 路径改由从零安装验收与 CI 裸装冒烟覆盖（2026-10-29 实验机：安装、健康、写入、召回、删除、恢复通过） |
 | 生产机沙箱 | 1967 通过 · **26 跳过** —— **2026-09-11 生产机实测**（旧树 `de09794`，宿主源码在场、不带 `.env`、无 ruff/mcp/fastembed） |
 | 全轴齐备 | 1844 通过 · **1 跳过** —— **2026-09-09 生产机实测**（旧树，工具、extras、宿主、模型缓存与公开 LoCoMo 数据集齐备） |
@@ -281,15 +285,15 @@ pytest tests/                                          # 全量回归
 python -m compileall ducky api_server.py mcp_server.py # 编译检查
 ```
 
-> **为什么要把 5181 和 1967 都写出来**：5181 是当前主线仅缺 Hermes 宿主 ×12 时的预期通过数，不是实测成绩；1967 是生产机独立沙箱 2026-09-11 在旧树上的实测——两者跳过轴不同，数字必须与环境、日期和测试树一起读。
+> **为什么要把 5200 和 1967 都写出来**：5200 是当前开发树仅缺 Hermes 宿主 ×12 时的预期通过数，不是实测成绩；1967 是生产机独立沙箱 2026-09-11 在旧树上的实测——两者跳过轴不同，数字必须与环境、日期和测试树一起读。
 
 > **这 12 条跳过自己就能验**：十五条跳过轴全部登记在册（[docs/TESTING.md](docs/TESTING.md)），`HERMES_SRC` 三态可控、两个方向都能复现：
 >
 > ```bash
 > pip install "mcp==1.30.0" ruff nltk regex numpy fastembed && python scripts/fetch_local_embed_model.py
-> pytest tests/ -q -rs | tail -1                                 # 无宿主：5181 passed, 12 skipped
-> HERMES_SRC=/path/to/hermes-agent pytest tests/ -q | tail -1    # 补齐宿主及其余可选轴后目标——有宿主：5193 passed
-> HERMES_SRC=none pytest tests/ -q -rs | tail -1                 # 装了宿主也强制关掉，照旧 5181 passed, 12 skipped
+> pytest tests/ -q -rs | tail -1                                 # 无宿主：5200 passed, 12 skipped
+> HERMES_SRC=/path/to/hermes-agent pytest tests/ -q | tail -1    # 补齐宿主及其余可选轴后目标——有宿主：5212 passed
+> HERMES_SRC=none pytest tests/ -q -rs | tail -1                 # 装了宿主也强制关掉，照旧 5200 passed, 12 skipped
 > ```
 >
 > 「有宿主」那行要十五条轴同时齐备才拿得到。生产机独立沙箱裸跑（宿主源码在场、不带 `.env`），旧树上实测跑出来是 1967 passed、26 skipped（2026-09-11，`de09794`）。

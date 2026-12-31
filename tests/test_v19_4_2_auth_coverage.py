@@ -328,6 +328,7 @@ def test_standalone_integrations_share_the_same_env_chain():
     import test_v19_4_1_auth_gate as guard
 
     required = {
+        "integrations/hermes/__init__.py",
         "integrations/hermes-plugin/aidumem/__init__.py",
         "integrations/cursor-hook/claude-code-hook.py",
     }
@@ -341,7 +342,7 @@ def test_standalone_integrations_share_the_same_env_chain():
         if not guard._is_standalone_integration(path):
             continue
         checked.add(rel)
-        assert guard._has_env_fallback_chain(path.read_text(encoding="utf-8")), (
+        assert guard._has_standalone_credentials(path, path.read_text(encoding="utf-8")), (
             f"{rel} 的凭据兜底链不完整：只带 Authorization 头不够，"
             f"还必须能从 .env 真正取到 token —— v19.4.1 的 Hermes 插件就是"
             f"「写了 Bearer，但从空环境读出来是空串」，看着修了，实际全线 401"

@@ -263,7 +263,8 @@ def _fetch_vector_candidates(mem, query: str, user_id: str, bank_id: str,
                     error = _native_embedding_error(raw_res)
                     if error:
                         record_cloud_failure(error)
-                        _set_recall_telemetry(vector_leg="fts_only", error=error, degradation_reason=error)
+                        _set_recall_telemetry(vector_leg="fts_only", error=error, degradation_reason=error,
+                                              embedding_ms=raw_res.get("native_embedding_ms"))
                     else:
                         record_cloud_success()
             except Exception as _cloud_exc:
