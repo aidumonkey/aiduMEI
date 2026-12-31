@@ -275,8 +275,8 @@ For the repository's pinned public baseline, also configure `AIDUMEI_SCAN_PUBLIC
 
 | Dimension | Current |
 |------|------|
-| Total cases | **5212** (measured via `pytest --collect-only` on the current development tree) = **4495 behavior + 569 script/hook + 148 guard**; the split is recomputable with `scripts/count_test_kinds.py` |
-| Clean dev machine | 5200 passed · **12 skipped** — expected only, not a measurement of this maintenance run: collection is 5212; the 12 Hermes host tests skip when every other test axis is installed, including Headless Chrome |
+| Total cases | **5214** (measured via `pytest --collect-only` on the current development tree) = **4497 behavior + 569 script/hook + 148 guard**; the split is recomputable with `scripts/count_test_kinds.py` |
+| Clean dev machine | 5200 passed · **12 skipped** — expected only, not a measurement of this maintenance run: collection is 5214; the 12 Hermes host tests skip when every other test axis is installed, including Headless Chrome |
 | Basic install path | 1821 passed · **25 skipped** — requirements files only (**measured 2026-09-09 on the production box**, clean venv, older tree). From f0.7 the full suite also tests the legacy mem0 kernel and needs `requirements-mem0.txt`; the default native path with only `requirements.txt` is covered by a from-scratch install acceptance and the CI bare-install smoke (2026-10-29 lab box: install, health, write, recall, delete, restore passed) |
 | Sandbox on the production box | 1967 passed · **26 skipped** — **measured 2026-09-11** (older tree `de09794`, host source present, no `.env`, no ruff/mcp/fastembed) |
 | All axes present | 1844 passed · **1 skipped** — **measured 2026-09-09 on the production host** (older tree; tools, extras, host, model cache and the public LoCoMo dataset present) |
@@ -296,7 +296,7 @@ python -m compileall ducky api_server.py mcp_server.py # compile check
 > ```bash
 > pip install "mcp==1.30.0" ruff nltk regex numpy fastembed && python scripts/fetch_local_embed_model.py
 > pytest tests/ -q -rs | tail -1                                 # no host: 5200 passed, 12 skipped
-> HERMES_SRC=/path/to/hermes-agent pytest tests/ -q | tail -1    # target once the host and all other optional axes are present — with host: 5212 passed
+> HERMES_SRC=/path/to/hermes-agent pytest tests/ -q | tail -1    # target once the host and all other optional axes are present — with host: 5214 passed
 > HERMES_SRC=none pytest tests/ -q -rs | tail -1                 # forced off: 5200 passed, 12 skipped
 > ```
 >

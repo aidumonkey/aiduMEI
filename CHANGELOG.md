@@ -4,9 +4,11 @@
 > 内部版本 0.10.0 → 0.10.1，公开版维持 **f0.10** 不翻牌（本轮不打 tag / 不发 Release，Hark 2026-12-31 工单 X1 口径）。本版为**仓库归一版**：以 GitHub 主仓 `aidumonkey/aiduMEI` main（`312d07f`）为底，并入 `v4-embedding`（`1e483d0`，含 `82fa8c1` 云嵌入加固与 rerank 浮点预算修复）；`.gitlab-ci.yml` 不随归一带入。
 
 ### 变更
-- **仓库归一（X1）**：生产与公开仓分叉收拢——README 中英链接已在 GitHub main 侧指向 `github.com/aidumonkey/aiduMEI`（`411d513`/`312d07f`），本版把 V4 云嵌入加固（native embed 超时/重试可配置化 `AIDUMEI_NATIVE_EMBED_TIMEOUT_SEC`/`AIDUMEI_NATIVE_EMBED_RETRIES`、`ducky/recall_outages.py` 最终降级空结果自动摘要）与 rerank 浮点预算修复并入主干线；`.gitlab-ci.yml` 移除（GitLab 退役走 X8 清单另行处理）。
+- **仓库归一（X1）**：生产与公开仓分叉收拢——以 GitHub main（`312d07f`）为底并入 `v4-embedding`（`1e483d0`，含 `82fa8c1` 云嵌入加固与 rerank 浮点预算修复）；README 中英链接已在 GitHub main 侧指向 `github.com/aidumonkey/aiduMEI`（`411d513`/`312d07f`）。
 - **凭据守卫语义对齐（X2，随 X1 提前落地，大叔 12-31 批准）**：4 条凭据守卫测试由「要求插件从 .env 兜底取钥匙」改为「Hermes 插件必须走 Hermes 秘密通道（`agent.secret_scope.get_secret`/宿主注入），禁止读取 .env 与钥匙文件」，与 Hermes 插件目录规则 11 对齐；并补 `integrations/hermes/__init__.py` 身份行为用例。不许删断言凑绿。
-- **版本映射**：SERVICE_VERSION 0.10.1 / FULL_VERSION f0.10.1 / PUBLIC_RELEASE_VERSION 维持 f0.10；pyproject.toml 同步。
+- **插件钥匙改造（X4-A 代码部分）**：`integrations/hermes/__init__.py` 钥匙获取改走 `agent.secret_scope.get_secret("AIDUMEI_API_KEY")`（宿主 API 缺席时仅回退进程环境变量），删除 key-file/`.env` 读取路径；`plugin.yaml` 版本 0.10.1、`requires_env: [AIDUMEI_API_KEY]`、`requires_hermes ">=1.1.1"`。
+- **GitLab CI 移除**：`.gitlab-ci.yml` 不随归一带入 main（GitLab 退役走 X8 清单另行处理）。
+- **版本映射**：SERVICE_VERSION 0.10.1 / FULL_VERSION f0.10.1 / PUBLIC_RELEASE_VERSION 维持 f0.10；pyproject.toml、manifest.json、pi 与 OpenChamber package.json 同步。
 
 ## v0.10.0 (f0.10 维护 · 2026-12-24 · 公开翻牌 f0.10 + 品牌门面首发)
 
