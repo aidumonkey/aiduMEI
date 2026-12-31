@@ -625,10 +625,10 @@ def test_pi_deployed_cli_requires_explicit_isolated_identity():
     assert evidence["negative_pre_network_cases"] == 9
 
 
-def test_hermes_profile_identity_in_empty_environment():
-    from test_hermes_aidumei_provider import assert_profile_request
+def test_hermes_identity_uses_secret_scope_before_process_fallback():
+    from test_hermes_aidumei_provider import assert_secret_scope_request
 
-    assert_profile_request(_INTEGRATIONS / "hermes" / "__init__.py")
+    assert_secret_scope_request(_INTEGRATIONS / "hermes" / "__init__.py")
 
 
 # 已被上面行为用例覆盖的入口（相对 integrations/ 的路径）
@@ -686,10 +686,15 @@ def test_every_integration_entry_point_is_covered():
     found = _entry_points_that_send_user_id()
     assert found, "扫描范围写错了 —— 一个集成件入口都没找到，这条守卫等于没开"
     missing = found - _COVERED
+    hermes_path = "hermes/__init__.py"
+    if hermes_path in found:
+        from test_hermes_aidumei_provider import assert_hermes_secret_contract
+
+        assert_hermes_secret_contract(_INTEGRATIONS / hermes_path)
     assert not missing, (
         "以下集成件会带 user_id 发请求，但本文件没有对应的行为用例：\n  "
         + "\n  ".join(sorted(missing))
-        + "\n请为它补一条「空环境 + .env 兜底」用例，再把路径加进 _COVERED。"
+        + "\n请补齐行为用例；Hermes 插件必须通过 secret_scope 对齐 Hermes 插件目录规则 11。"
     )
     stale = _COVERED - found
     assert not stale, f"_COVERED 里有已不存在的入口：{sorted(stale)}"

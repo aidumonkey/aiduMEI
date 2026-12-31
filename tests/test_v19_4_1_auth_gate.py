@@ -460,7 +460,7 @@ def test_all_http_callers_carry_credentials():
             continue
         if _is_standalone_integration(path):
             if not _has_standalone_credentials(path, text):
-                offenders.append(f"{path.name}: 独立集成件的凭据兜底链不完整")
+                offenders.append(f"{path.name}: 凭据路径违背宿主契约；Hermes 插件须对齐目录规则 11")
             continue
         if "_auth_headers" not in text:
             offenders.append(f"{path.name}: 未定义 _auth_headers")
@@ -715,11 +715,13 @@ def _is_pure_library_module(path) -> bool:
 
 
 def _has_standalone_credentials(path, text: str) -> bool:
-    # Only the profile-based adapter uses a dedicated key instead of the service .env.
-    from test_hermes_aidumei_provider import PLUGIN_PATH, assert_profile_request
+    from test_hermes_aidumei_provider import (
+        PLUGIN_PATH, assert_hermes_secret_contract, assert_secret_scope_request,
+    )
 
     if path == PLUGIN_PATH:
-        assert_profile_request(path)
+        assert_hermes_secret_contract(path)
+        assert_secret_scope_request(path)
         return True
     return _has_env_fallback_chain(text)
 
@@ -781,7 +783,7 @@ def test_scripts_share_single_credential_source():
             # 旧集成件核对 .env 兜底链，独立配置的 Hermes 适配器核对真实请求。
             assert _has_standalone_credentials(path, text), (
                 f"{path.name} 是独立集成件，允许自带凭据实现，"
-                f"但必须实现与 ducky.utils 相同的 .env 兜底链（环境变量 → AIDUMEM_ENV_FILE → ~/.aidumem/.env）"
+                "Hermes 插件必须通过 secret_scope 对齐 Hermes 插件目录规则 11"
             )
             continue
         assert "api_auth_headers" in text, f"{path.name} 未复用统一凭据入口"

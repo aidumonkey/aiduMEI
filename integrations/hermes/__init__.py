@@ -29,6 +29,11 @@ from typing import Any, Optional
 
 from agent.memory_provider import MemoryProvider, RecallStatus, spawn_context_thread
 
+try:
+    from agent.secret_scope import get_secret as _get_scoped_secret
+except (ImportError, AttributeError):  # Local development outside Hermes.
+    _get_scoped_secret = None
+
 try:  # POSIX cross-process queue lock; keep plugin importable on Windows.
     import fcntl
 except ImportError:  # pragma: no cover - non-POSIX platform
@@ -38,18 +43,20 @@ logger = logging.getLogger("hermes.memory.aidumei")
 
 ENTRY_DELIMITER = "\n§\n"
 DEFAULT_BASE_URL = "http://127.0.0.1:8767"
-DEFAULT_KEY_FILE = "~/.aidumei/agent.key"
 DEFAULT_USER = "default"
 DEFAULT_BANK = "default"
 DEFAULT_SPILL_RATIO = 0.8
 POINTER_PREFIX = "[记忆指针]"
 
 
-def _read_key(path: str) -> str:
-    try:
-        return pathlib.Path(os.path.expanduser(path)).read_text(encoding="utf-8").strip()
-    except OSError:
-        return ""
+def _resolve_api_key() -> str:
+    if _get_scoped_secret is not None:
+        try:
+            return str(_get_scoped_secret("AIDUMEI_API_KEY") or "").strip()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("aiduMEI API key is unavailable in the active Hermes secret scope: %s", exc)
+            return ""
+    return os.environ.get("AIDUMEI_API_KEY", "").strip()
 
 
 class AiduMEIProvider(MemoryProvider):
@@ -82,7 +89,7 @@ class AiduMEIProvider(MemoryProvider):
         return "aidumei"
 
     def is_available(self) -> bool:
-        return bool(_read_key(os.environ.get("AIDUMEI_KEY_FILE", DEFAULT_KEY_FILE)))
+        return bool(_resolve_api_key())
 
     def identity_signature(self) -> dict[str, Any]:
         return {"provider": "aidumei", "base_url": self._base_url,
@@ -96,7 +103,9 @@ class AiduMEIProvider(MemoryProvider):
         self._hermes_home = str(kwargs.get("hermes_home") or "")
         cfg = self._load_cfg()
         self._base_url = str(cfg.get("base_url") or os.environ.get("AIDUMEI_BASE_URL") or DEFAULT_BASE_URL).rstrip("/")
-        self._key = _read_key(str(cfg.get("key_file") or os.environ.get("AIDUMEI_KEY_FILE") or DEFAULT_KEY_FILE))
+        self._key = _resolve_api_key()
+        if not self._key:
+            logger.warning("AIDUMEI_API_KEY is missing; Hermes memory tools will return errors")
         self._user = str(cfg.get("user_id") or DEFAULT_USER)
         self._bank = str(cfg.get("bank_id") or DEFAULT_BANK)
         self._queue_path = pathlib.Path.home() / ".aidumei-hermes" / "write-queue.jsonl"
@@ -144,9 +153,11 @@ class AiduMEIProvider(MemoryProvider):
             self._last_recall_by_session.pop(self._active_recall_session, None)
 
     def _load_cfg(self) -> dict:
+        if not self._hermes_home:
+            return {}
         try:
             import yaml
-            p = pathlib.Path(self._hermes_home or "") / "config.yaml"
+            p = pathlib.Path(self._hermes_home) / "config.yaml"
             if p.is_file():
                 doc = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
                 mem = doc.get("memory") or {}
@@ -177,6 +188,8 @@ class AiduMEIProvider(MemoryProvider):
 
     def _request(self, method: str, path: str, body: Optional[dict] = None,
                  timeout: float = 30) -> dict:
+        if not self._key:
+            raise RuntimeError("AIDUMEI_API_KEY is missing from Hermes secret scope and process environment")
         url = self._base_url + path
         data = None
         headers = {"Authorization": f"Bearer {self._key}"}
@@ -471,10 +484,11 @@ class AiduMEIProvider(MemoryProvider):
         self._check_watermark(target)
 
     def _memory_path(self, target: str) -> pathlib.Path:
-        home = pathlib.Path(self._hermes_home or os.path.expanduser("~/.hermes"))
-        return home / "memories" / ("USER.md" if target == "user" else "MEMORY.md")
+        return pathlib.Path(self._hermes_home) / "memories" / ("USER.md" if target == "user" else "MEMORY.md")
 
     def _check_watermark(self, target: str) -> None:
+        if not self._hermes_home:
+            return
         path = self._memory_path(target)
         limit = self._user_limit if target == "user" else self._memory_limit
         try:
@@ -621,7 +635,6 @@ class AiduMEIProvider(MemoryProvider):
     def get_config_schema(self) -> list[dict[str, Any]]:
         return [
             {"key": "base_url", "label": "aiduMEI 地址", "type": "text", "default": DEFAULT_BASE_URL},
-            {"key": "key_file", "label": "agent key 文件", "type": "text", "default": DEFAULT_KEY_FILE},
             {"key": "user_id", "label": "user", "type": "text", "default": DEFAULT_USER},
             {"key": "bank_id", "label": "bank", "type": "text", "default": DEFAULT_BANK},
             {"key": "spill_ratio", "label": "内置记忆水位线比例", "type": "number", "default": DEFAULT_SPILL_RATIO},
@@ -634,7 +647,7 @@ class AiduMEIProvider(MemoryProvider):
         doc = doc or {}
         mem = doc.setdefault("memory", {})
         sub = mem.setdefault("aidumei", {})
-        for k in ("base_url", "key_file", "user_id", "bank_id", "spill_ratio"):
+        for k in ("base_url", "user_id", "bank_id", "spill_ratio"):
             if k in values and values[k] not in (None, ""):
                 sub[k] = values[k]
         path.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False), encoding="utf-8")

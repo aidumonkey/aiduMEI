@@ -1,7 +1,10 @@
 name: aidumei
-label: aiduMEI Memory
+label: aiduMEI
 kind: exclusive
-version: 1.0.0
+version: 0.10.1
+requires_hermes: ">=1.1.1"
+requires_env:
+  - AIDUMEI_API_KEY
 description: "Long-term memory via aiduMEI: recall prefetch, turn sync, builtin-memory watermark spill, and search/remember/distill tools."
 hooks:
   - on_memory_write

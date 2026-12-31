@@ -319,11 +319,10 @@ def test_guard_actually_sees_the_known_entry_points():
 
 
 def test_standalone_integrations_share_the_same_env_chain():
-    """独立集成件（会被拷进宿主 Agent / 编辑器）必须实现同一条凭据兜底链。
+    """独立集成件按宿主的凭据契约读取；Hermes 对齐插件目录规则 11。
 
-    它们 import 不到 ducky，只能各自带一份实现 —— 但**行为**必须一致。
-    否则就会出现最难排查的一类故障：同一份 .env，A 组件读得到、B 组件读不到，
-    表现为「记忆有时候好使有时候不好使」，而实际上是配置分裂。
+    其他独立入口仍验证本地环境兜底；Hermes 必须用 secret_scope，且 AST
+    检查禁止读取 .env/钥匙文件，避免插件绕过宿主秘密通道。
     """
     import test_v19_4_1_auth_gate as guard
 
@@ -343,9 +342,7 @@ def test_standalone_integrations_share_the_same_env_chain():
             continue
         checked.add(rel)
         assert guard._has_standalone_credentials(path, path.read_text(encoding="utf-8")), (
-            f"{rel} 的凭据兜底链不完整：只带 Authorization 头不够，"
-            f"还必须能从 .env 真正取到 token —— v19.4.1 的 Hermes 插件就是"
-            f"「写了 Bearer，但从空环境读出来是空串」，看着修了，实际全线 401"
+            f"{rel} 凭据契约失败：Hermes 插件必须通过 secret_scope 对齐 Hermes 插件目录规则 11"
         )
     missing = required - checked
     assert not missing, f"以下独立集成件脱离了守卫覆盖: {sorted(missing)}"
