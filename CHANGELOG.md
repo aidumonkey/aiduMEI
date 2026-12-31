@@ -8,6 +8,7 @@
 - **凭据守卫语义对齐（X2，随 X1 提前落地，大叔 12-31 批准）**：4 条凭据守卫测试由「要求插件从 .env 兜底取钥匙」改为「Hermes 插件必须走 Hermes 秘密通道（`agent.secret_scope.get_secret`/宿主注入），禁止读取 .env 与钥匙文件」，与 Hermes 插件目录规则 11 对齐；并补 `integrations/hermes/__init__.py` 身份行为用例。不许删断言凑绿。
 - **插件钥匙改造（X4-A 代码部分）**：`integrations/hermes/__init__.py` 钥匙获取改走 `agent.secret_scope.get_secret("AIDUMEI_API_KEY")`（宿主 API 缺席时仅回退进程环境变量），删除 key-file/`.env` 读取路径；`plugin.yaml` 版本 0.10.1、`requires_env: [AIDUMEI_API_KEY]`、`requires_hermes ">=1.1.1"`。
 - **GitLab CI 移除**：`.gitlab-ci.yml` 不随归一带入 main（GitLab 退役走 X8 清单另行处理）。
+- 用例总数 5212 → 5214（`pytest --collect-only` 实测；新增 X2 插件身份行为用例与 secret-scope 行为断言）。
 - **版本映射**：SERVICE_VERSION 0.10.1 / FULL_VERSION f0.10.1 / PUBLIC_RELEASE_VERSION 维持 f0.10；pyproject.toml、manifest.json、pi 与 OpenChamber package.json 同步。
 
 ## v0.10.0 (f0.10 维护 · 2026-12-24 · 公开翻牌 f0.10 + 品牌门面首发)

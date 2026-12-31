@@ -21,7 +21,9 @@ v0.10.1 (f0.10 维护 · 2026-12-31 · 仓库归一与 V4 并入)
     4. .gitlab-ci.yml 不随归一带入（GitLab 退役走 X8 清单另行处理）。
     5. 版本映射：SERVICE_VERSION 0.10.1 / FULL_VERSION f0.10.1 / PUBLIC_RELEASE_VERSION
        维持 f0.10（本轮不打 tag、不发 Release）；pyproject.toml、manifest.json、pi 与
-       OpenChamber package.json 同步。详录见 CHANGELOG.md「## v0.10.1」段。
+       OpenChamber package.json 同步。
+    6. 用例总数 5212 → 5214（pytest --collect-only 实测；新增 X2 插件身份行为用例与
+       secret-scope 行为断言）。详录见 CHANGELOG.md「## v0.10.1」段。
 
 v0.10.0 (f0.10 维护 · 2026-12-24 · 公开翻牌 f0.10 + 品牌门面首发)
     发布时收集 5193 条。后续开发树（未发布）：用例总数 5193 → 5212（pytest --collect-only 实测，新增 Hermes 请求身份、离线回归不外呼及 native 嵌入与降级摘要测试）。
