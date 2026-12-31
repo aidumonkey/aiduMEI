@@ -1,6 +1,15 @@
 # aiduMEI 版本演进史
 
+## v0.10.1 (f0.10 维护 · 2026-12-31 · 仓库归一与 V4 并入)
+> 内部版本 0.10.0 → 0.10.1，公开版维持 **f0.10** 不翻牌（本轮不打 tag / 不发 Release，Hark 2026-12-31 工单 X1 口径）。本版为**仓库归一版**：以 GitHub 主仓 `aidumonkey/aiduMEI` main（`312d07f`）为底，并入 `v4-embedding`（`1e483d0`，含 `82fa8c1` 云嵌入加固与 rerank 浮点预算修复）；`.gitlab-ci.yml` 不随归一带入。
+
+### 变更
+- **仓库归一（X1）**：生产与公开仓分叉收拢——README 中英链接已在 GitHub main 侧指向 `github.com/aidumonkey/aiduMEI`（`411d513`/`312d07f`），本版把 V4 云嵌入加固（native embed 超时/重试可配置化 `AIDUMEI_NATIVE_EMBED_TIMEOUT_SEC`/`AIDUMEI_NATIVE_EMBED_RETRIES`、`ducky/recall_outages.py` 最终降级空结果自动摘要）与 rerank 浮点预算修复并入主干线；`.gitlab-ci.yml` 移除（GitLab 退役走 X8 清单另行处理）。
+- **凭据守卫语义对齐（X2，随 X1 提前落地，大叔 12-31 批准）**：4 条凭据守卫测试由「要求插件从 .env 兜底取钥匙」改为「Hermes 插件必须走 Hermes 秘密通道（`agent.secret_scope.get_secret`/宿主注入），禁止读取 .env 与钥匙文件」，与 Hermes 插件目录规则 11 对齐；并补 `integrations/hermes/__init__.py` 身份行为用例。不许删断言凑绿。
+- **版本映射**：SERVICE_VERSION 0.10.1 / FULL_VERSION f0.10.1 / PUBLIC_RELEASE_VERSION 维持 f0.10；pyproject.toml 同步。
+
 ## v0.10.0 (f0.10 维护 · 2026-12-24 · 公开翻牌 f0.10 + 品牌门面首发)
+
 > 内部版本 0.9.5 → 0.10.0，公开版发行版号 f0.9+++ → **f0.10**（维护者 2026-12-24 授权公开翻牌，打 tag / Release）；发布时收集 5193 条（`pytest --collect-only` 实测，本版未新增或删除用例）。服务端核心业务逻辑（`ducky/`、`api_server.py`、数据库与记忆算法）与 Hermes 插件入口零改动。
 
 **后续开发树（未发布）**：用例总数 5193 → 5212（pytest --collect-only 实测，新增 Hermes 请求身份、离线回归不外呼及 native 嵌入与降级摘要测试）。新增 GitLab CI 测试、插件编译和受保护引用的发布扫描。离线回归不再触发模型重试，避免评分结束后进程长时间等待。 native 嵌入支持配置 HTTP 阶段超时与有限重试，默认仍为 5 秒、零重试。进程内滚动 24 小时降级空结果超过 20 条时记录 recall_empty_24h 摘要，持续超阈每小时至多一次；重启清零，最多保留 65536 条，截断时标注 truncated。耗时仅统计有计时的嵌入调用（含重试），状态码为最终失败码，缺失计 unknown。
